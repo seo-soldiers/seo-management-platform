@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% import "macros.html" as ui with context %}
+{% block header_actions %}
+<a class="btn btn-sm btn-outline-brand" href="/placements/export/xlsx?project_id={{ selected_project_id or '' }}">XLSX</a>
+<a class="btn btn-sm btn-outline-brand" href="/placements/export/csv?project_id={{ selected_project_id or '' }}">CSV</a>
+<a class="btn btn-sm btn-outline-brand" href="/placements/export/xlsx?report_type=missing-backlinks&project_id={{ selected_project_id or '' }}">Missing only</a>
+{% endblock %}
+
+{% block content %}
+<div class="filter-bar">
+  <form method="get" action="/placements" data-filter-form>
+    {{ ui.project_select(projects, selected_project_id) }}
+    <div>
+      <label class="form-label" for="category">Category</label>
+      <select class="form-select form-select-sm" id="category" name="category">
+        <option value="">All</option>
+        <option value="verified" {{ 'selected' if category == 'verified' }}>Verified</option>
+        <option value="problem" {{ 'selected' if category == 'problem' }}>Confirmed problems</option>
+        <option value="attention" {{ 'selected' if category == 'attention' }}>Needs attention</option>
+        <option value="pending" {{ 'selected' if category == 'pending' }}>Pending</option>
+        <option value="missing_source" {{ 'selected' if category == 'missing_source' }}>Needs Source URL</option>
+      </select>
+    </div>
+    <div>
+      <label class="form-label" for="status">Exact status</label>
+      <select class="form-select form-select-sm" id="status" name="status">
+        <option value="">Any</option>
+        {% for option in statuses %}
+        <option value="{{ option }}" {{ 'selected' if status == option }}>{{ option }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div>
+      <label class="form-label" for="per_page">Per page</label>
+      <select class="form-select form-select-sm" id="per_page" name="per_page">
+        {% for n in [100, 200, 500, 1000] %}<option value="{{ n }}" {{ 'selected' if page.per_page == n }}>{{ n }}</option>{% endfor %}
+        <option value="all" {{ 'selected' if page.per_page >= 100000 }}>All</option>
+      </select>
+    </div>
+      <input class="form-control form-control-sm" id="q" name="q" value="{{ q }}" placeholder="URL, anchor">
+    </div>
+    <a class="btn btn-sm btn-outline-secondary" href="/placements">Reset</a>
+  </form>
+</div>
+
+<!-- filter:fragment:start -->
+<div data-filter-results aria-live="polite">
+  <div class="card">
+    <div class="card-header">
+      All backlink placements
+      <span class="hint">{{ page.total }} record{{ '' if page.total == 1 else 's' }}</span>
+    </div>
+    <div class="table-wrap">
+      <table class="table table-hover mb-0">
+        <thead>
+          <tr><th class="th-sortable {% if sort == 'id' %}sort-{{ order }}{% endif %}" aria-sort="{% if sort == 'id' %}{{ 'ascending' if order == 'asc' else 'descending' }}{% else %}none{% endif %}"><a href="?sort=id&order={% if sort == 'id' and order == 'asc' %}desc{% else %}asc{% endif %}&{{ base_qs }}" class="text-decoration-none text-reset">ID<span class="sort-indicator"></span></a></th>
+          <th class="th-sortable {% if sort == 'project' %}sort-{{ order }}{% endif %}" aria-sort="{% if sort == 'project' %}{{ 'ascending' if order == 'asc' else 'descending' }}{% else %}none{% endif %}"><a href="?sort=project&order={% if sort == 'project' and order == 'asc' %}desc{% else %}asc{% endif %}&{{ base_qs }}" class="text-decoration-none text-reset">Project<span class="sort-indicator"></span></a></th>
+          <th class="th-sortable {% if sort == 'target' %}sort-{{ order }}{% endif %}" aria-sort="{% if sort == 'target' %}{{ 'ascending' if order == 'asc' else 'descending' }}{% else %}none{% endif %}"><a href="?sort=target&order={% if sort == 'target' and order == 'asc' %}desc{% else %}asc{% endif %}&{{ base_qs }}" class="text-decoration-none text-reset">Target<span class="sort-indicator"></span></a></th>
+          <th class="th-sortable {% if sort == 'source' %}sort-{{ order }}{% endif %}" aria-sort="{% if sort == 'source' %}{{ 'ascending' if order == 'asc' else 'descending' }}{% else %}none{% endif %}"><a href="?sort=source&order={% if sort == 'source' and order == 'asc' %}desc{% else %}asc{% endif %}&{{ base_qs }}" class="text-decoration-none text-reset">Source<span class="sort-indicator"></span></a></th>
+          <th class="th-sortable {% if sort == 'anchor' %}sort-{{ order }}{% endif %}" aria-sort="{% if sort == 'anchor' %}{{ 'ascending' if order == 'asc' else 'descending' }}{% else %}none{% endif %}"><a href="?sort=anchor&order={% if sort == 'anchor' and order == 'asc' %}desc{% else %}asc{% endif %}&{{ base_qs }}" class="text-decoration-none text-reset">Anchor<span class="sort-indicator"></span></a></th>
+          <th>Destination</th><th>Rel</th>
+          <th class="th-sortable {% if sort == 'status' %}sort-{{ order }}{% endif %}" aria-sort="{% if sort == 'status' %}{{ 'ascending' if order == 'asc' else 'descending' }}{% else %}none{% endif %}"><a href="?sort=status&order={% if sort == 'status' and order == 'asc' %}desc{% else %}asc{% endif %}&{{ base_qs }}" class="text-decoration-none text-reset">Status<span class="sort-indicator"></span></a></th>
+          <th class="th-sortable {% if sort == 'checked' %}sort-{{ order }}{% endif %}" aria-sort="{% if sort == 'checked' %}{{ 'ascending' if order == 'asc' else 'descending' }}{% else %}none{% endif %}"><a href="?sort=checked&order={% if sort == 'checked' and order == 'asc' %}desc{% else %}asc{% endif %}&{{ base_qs }}" class="text-decoration-none text-reset">Last checked<span class="sort-indicator"></span></a></th></tr>
+        </thead>
+        <tbody>
+          {% for placement in page.items %}
+          <tr>
+            <td><a href="/placements/{{ placement.id }}">#{{ placement.id }}</a></td>
+            <td class="hint">{{ names.get(placement.project_id, "—") }}</td>
+            <td class="url-cell"><span class="url">{{ placement.target_url|truncate_url(40) }}</span></td>
+            <td class="url-cell">
+              {% if placement.source_page_url %}<span class="url">{{ placement.source_page_url|truncate_url(40) }}</span>
+              {% else %}<span class="badge badge-pending">Needs Source URL</span>{% endif %}
+            </td>
+            <td>{{ placement.actual_anchor_text|truncate_url(24) if placement.actual_anchor_text else (placement.expected_anchor_text|truncate_url(24) if placement.expected_anchor_text else "—") }}</td>
+            <td class="url-cell"><span class="url">{{ placement.actual_destination_url|truncate_url(34) if placement.actual_destination_url else "—" }}</span></td>
+            <td>{{ placement.link_attribute or "—" }}</td>
+            <td>{{ ui.status_badge(placement.verification_status) }}</td>
+            <td class="nowrap hint">{{ placement.last_checked_at|dt if placement.last_checked_at else "Never" }}</td>
+          </tr>
+          {% else %}
+          <tr><td colspan="9">{{ ui.empty_state("No placements found", "Add placements to a project or import a workbook.", "/imports", "Import workbook") }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{{ ui.pagination(page) }}
+<!-- filter:fragment:end -->
+
+{% endblock %}

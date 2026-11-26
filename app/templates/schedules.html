@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% import "macros.html" as ui with context %}
+{% block header_actions %}
+<a class="btn btn-sm btn-brand" href="/schedules/new{% if selected_project_id %}?project_id={{ selected_project_id }}{% endif %}">New schedule</a>
+{% endblock %}
+
+{% block content %}
+<div class="page-toolbar">
+  <form class="d-flex gap-2 flex-wrap align-items-end" method="get" action="/schedules" data-filter-form>
+    {{ ui.project_select(projects, selected_project_id) }}
+    <a class="btn btn-sm btn-outline-secondary" href="/schedules">Reset</a>
+  </form>
+  <form method="post" action="/schedules/run-due" class="m-0">
+    {{ ui.csrf_field() }}
+    <button class="btn btn-sm btn-outline-brand" type="submit">Run due schedules now</button>
+  </form>
+</div>
+
+<div class="alert alert-info py-2">
+  Scheduled scans run inside the worker/scheduler process. Use the scheduler service in production; the button above is a manual check for development.
+</div>
+
+<!-- filter:fragment:start -->
+<div data-filter-results aria-live="polite">
+<div class="card">
+  <div class="table-wrap">
+    <table class="table table-hover mb-0">
+      <thead>
+        <tr>
+          <th>Schedule</th><th>Project</th><th>Scan</th><th>Frequency</th>
+          <th>Next run</th><th>Last run</th><th>State</th><th class="text-end">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for schedule in page.items %}
+        <tr>
+          <td>
+            <div class="fw-semibold">{{ schedule.name }}</div>
+            <div class="hint">{{ schedule.time_of_day }} {{ schedule.timezone }}{% if schedule.retry_count %} · {{ schedule.retry_count }} retr{{ 'y' if schedule.retry_count == 1 else 'ies' }}{% endif %}</div>
+          </td>
+          <td>{{ names.get(schedule.project_id, "—") }}</td>
+          <td><span class="badge badge-neutral">{{ schedule.scan_type|upper }}</span></td>
+          <td>
+            {{ schedule.frequency|title }}
+            {% if schedule.frequency == 'weekly' %}
+            <span class="hint">· {{ ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'][schedule.weekday or 0] }}</span>
+            {% elif schedule.frequency == 'monthly' %}
+            <span class="hint">· day {{ schedule.day_of_month or 1 }}</span>
+            {% endif %}
+          </td>
+          <td class="nowrap hint">{{ schedule.next_run_at|dt if schedule.next_run_at else "—" }}</td>
+          <td class="nowrap hint">{{ schedule.last_run_at|dt if schedule.last_run_at else "Never" }}</td>
+          <td>
+            {% if schedule.is_enabled %}<span class="badge badge-success">Enabled</span>{% else %}<span class="badge badge-neutral">Paused</span>{% endif %}
+          </td>
+          <td class="text-end nowrap">
+            <form method="post" action="/schedules/{{ schedule.id }}/run" class="d-inline m-0">
+              {{ ui.csrf_field() }}
+              <button class="btn btn-xs btn-brand" type="submit">Run now</button>
+            </form>
+            <a class="btn btn-xs btn-outline-brand" href="/schedules/{{ schedule.id }}/edit">Edit</a>
+            <form method="post" action="/schedules/{{ schedule.id }}/toggle" class="d-inline m-0">
+              {{ ui.csrf_field() }}
+              <button class="btn btn-xs btn-outline-secondary" type="submit">{{ 'Pause' if schedule.is_enabled else 'Enable' }}</button>
+            </form>
+            <form method="post" action="/schedules/{{ schedule.id }}/delete" class="d-inline m-0" data-confirm="Delete this schedule? Existing scan runs are preserved.">
+              {{ ui.csrf_field() }}
+              <button class="btn btn-xs btn-outline-danger" type="submit">Delete</button>
+            </form>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="8">{{ ui.empty_state("No schedules", "Create a schedule to run HTTP, backlink, crawler or full scans automatically.", "/schedules/new", "New schedule") }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{{ ui.pagination(page) }}
+</div>
+<!-- filter:fragment:end -->
+{% endblock %}

@@ -1,0 +1,316 @@
+{% extends "base.html" %}
+{% import "macros.html" as ui with context %}
+{% set totals = summary.get('totals', {}) %}
+{% set commit = summary.get('commit') %}
+{% set pending = batch.status in ['preview', 'preview_failed'] %}
+
+{% block header_actions %}
+<a class="btn btn-sm btn-outline-brand" href="/imports/{{ batch.id }}/errors.xlsx">Download errors</a>
+<a class="btn btn-sm btn-outline-secondary" href="/imports">Back to imports</a>
+{% endblock %}
+
+{% block content %}
+<div class="row g-3">
+  <div class="col-lg-8">
+    <div class="card mb-3">
+      <div class="card-header">
+        {{ batch.file_name }}
+        {% if batch.kind == 'pages' %}<span class="badge badge-info">Website pages</span>{% endif %}
+        {% if batch.status == 'completed' %}<span class="badge badge-success">Completed</span>
+        {% elif batch.status == 'completed_with_errors' %}<span class="badge badge-attention">Completed with errors</span>
+        {% elif batch.status == 'failed' %}<span class="badge badge-problem">Failed</span>
+        {% elif batch.status == 'discarded' %}<span class="badge badge-neutral">Discarded</span>
+        {% elif batch.status == 'undone' %}<span class="badge badge-neutral">Undone</span>
+        {% else %}<span class="badge badge-pending">Preview only</span>{% endif %}
+      </div>
+      <div class="card-body">
+        <div class="stat-grid mb-0" style="grid-template-columns: repeat(auto-fill, minmax(140px, 1fr))">
+          <div class="stat"><div class="label">Rows in file</div><div class="value">{{ totals.get('rows', batch.total_rows) }}</div></div>
+          <div class="stat is-success"><div class="label">Valid rows</div><div class="value">{{ totals.get('valid_rows', 0) }}</div></div>
+          <div class="stat is-danger"><div class="label">Invalid rows</div><div class="value">{{ totals.get('invalid_rows', 0) }}</div></div>
+          <div class="stat is-info"><div class="label">Unique URLs</div><div class="value">{{ totals.get('unique_urls', 0) }}</div></div>
+          <div class="stat is-warning"><div class="label">Duplicates</div><div class="value">{{ totals.get('duplicate_rows', 0) }}</div></div>
+          <div class="stat"><div class="label">Projects</div><div class="value">{{ totals.get('projects', 0) }}</div></div>
+        </div>
+        <dl class="kv mt-3 mb-0">
+          <dt>File size</dt><dd>{{ (totals.get('file_size', 0) / 1024)|round(1) }} KB</dd>
+          <dt>SHA-256</dt><dd class="mono">{{ batch.file_sha256 }}</dd>
+          <dt>Sheets</dt><dd>{{ (batch.sheet_names or [])|join(', ') }}</dd>
+          <dt>Projected target pages</dt><dd>{{ totals.get('projected_target_pages', 0) }}</dd>
+          <dt>Projected placements</dt><dd>{{ totals.get('projected_placements', 0) }}</dd>
+        </dl>
+        {% if summary.get('reimport_warning') %}
+        <div class="alert alert-warning mt-3 mb-0 py-2">{{ summary.get('reimport_warning') }}</div>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="card mb-3">
+      <div class="card-header">Sheets and column mapping</div>
+      <div class="table-wrap">
+        <table class="table mb-0">
+          <thead><tr><th>Sheet</th><th>Kind</th><th class="text-end">Header row</th><th class="text-end">Rows</th><th>Mapping</th></tr></thead>
+          <tbody>
+            {% for sheet in summary.get('sheets', []) %}
+            <tr>
+              <td class="fw-semibold">{{ sheet.name }}</td>
+              <td>
+                {% if sheet.kind == 'data' %}<span class="badge badge-success">Data</span>
+                {% elif sheet.kind == 'summary' %}<span class="badge badge-neutral">Summary</span>
+                {% else %}<span class="badge badge-neutral">Skipped</span>{% endif %}
+              </td>
+              <td class="text-end">{{ sheet.header_row or '—' }}</td>
+              <td class="text-end">{{ sheet.total_rows }}</td>
+              <td class="hint">
+                {% if sheet.mapping %}
+                  {% for key, header in sheet.mapping.items() %}<span class="badge badge-neutral">{{ key }} ← {{ header }}</span> {% endfor %}
+                {% else %}{{ sheet.note or '—' }}{% endif %}
+              </td>
+            </tr>
+            {% if sheet.sample %}
+            <tr>
+              <td colspan="5" class="hint">
+                Sample:
+                {% for sample in sheet.sample %}
+                <div class="mono">row {{ sample.row_number }} · {{ sample.project }} · {{ sample.target_url|truncate_url(50) }}{% if sample.source_url %} · source {{ sample.source_url|truncate_url(36) }}{% endif %}</div>
+                {% endfor %}
+              </td>
+            </tr>
+            {% endif %}
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    {% if batch.kind == 'pages' %}
+    <div class="card mb-3">
+      <div class="card-header">
+        <span>Edit imported pages</span>
+        <span class="hint">{{ batch_page_total }} active page(s)</span>
+      </div>
+      {% if batch_pages %}
+      <form method="post" action="/pages/submission/preview" data-bulk-form data-select-all-url="/pages/imports/{{ batch.id }}/ids" data-total-matching="{{ batch_page_total }}">
+        {{ ui.csrf_field() }}
+        <input type="hidden" name="project_id" value="{{ batch.project_id }}">
+        <div class="bulk-bar m-3 mb-0">
+          <div>
+            <div><span class="count" data-bulk-count>0</span> page(s) selected</div>
+            <div class="bulk-counts"><span data-bulk-page-count>0</span> shown · <span data-result-count>{{ batch_page_total }}</span> active in this batch</div>
+          </div>
+          <div class="select-all-row">
+            <button class="select-all-link" type="button" data-select-all-matching>Select all {{ batch_page_total }} page{{ '' if batch_page_total == 1 else 's' }} in this batch</button>
+          </div>
+          <div>
+            <label class="form-label mb-0" for="batch_publisher">Publisher</label>
+            <select class="form-select form-select-sm" id="batch_publisher" name="publisher_id" required>
+              {% for publisher in publishers %}
+              <option value="{{ publisher.id }}">{{ publisher.display_name or publisher.username }}</option>
+              {% else %}
+              <option value="">No publisher accounts</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div>
+            <label class="form-label mb-0" for="batch_period">Period</label>
+            <input class="form-control form-control-sm" id="batch_period" name="period_label" placeholder="2026-10">
+          </div>
+          <div>
+            <label class="form-label mb-0" for="batch_due">Deadline</label>
+            <input class="form-control form-control-sm" type="datetime-local" id="batch_due" name="due_at">
+          </div>
+          <div>
+            <label class="form-label mb-0" for="batch_per_target">Per target</label>
+            <input class="form-control form-control-sm" type="number" min="0" max="100" id="batch_per_target" name="placements_per_target" value="1" style="width:90px">
+          </div>
+          <div class="d-flex gap-2 flex-wrap">
+            <button class="btn btn-sm btn-brand" type="submit">Preview draft</button>
+            <button class="btn btn-sm btn-outline-brand" type="submit" formaction="/pages/recrawl">Recrawl selected</button>
+            <button class="btn btn-sm btn-outline-brand" type="submit" formaction="/pages/export.xlsx">Export selected</button>
+            <button class="btn btn-sm btn-outline-danger" type="submit" formaction="/pages/imports/{{ batch.id }}/remove-pages" data-confirm="Move the selected pages from this batch to Trash?">Remove selected pages</button>
+          </div>
+        </div>
+        <div class="table-wrap mt-3">
+          <table class="table table-sm mb-0">
+            <thead>
+              <tr>
+                <th class="checkbox-cell"><input class="form-check-input" type="checkbox" name="select_all" value="1" data-check-all aria-label="Select all pages in this batch"></th>
+                <th>Page URL</th><th>Keyword</th><th class="text-end">Links</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for item in batch_pages %}
+              <tr>
+                <td class="checkbox-cell"><input class="form-check-input" type="checkbox" name="page_ids" value="{{ item.id }}" data-check-item aria-label="Select {{ item.url }}"></td>
+                <td class="url-cell"><a class="url" href="{{ item.url }}" target="_blank" rel="noopener noreferrer">{{ item.url|truncate_url(64) }}</a></td>
+                <td>{{ item.primary_keyword or "—" }}</td>
+                <td class="text-end">{{ item.placements|length }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </form>
+      {% else %}
+      <div class="card-body">
+        <div class="hint">No active pages remain from this import.{% if batch.status == 'undone' %} They were moved to Trash and can be restored there.{% endif %}</div>
+      </div>
+      {% endif %}
+    </div>
+    {% endif %}
+
+    {% if summary.get('projects') %}
+    <div class="card mb-3">
+      <div class="card-header">Per-project preview</div>
+      <div class="table-wrap">
+        <table class="table mb-0">
+          <thead><tr><th>Project</th><th class="text-end">Rows</th><th class="text-end">Valid</th><th class="text-end">Unique</th><th class="text-end">Duplicates</th><th class="text-end">Existing URLs</th><th>Status</th></tr></thead>
+          <tbody>
+            {% for project in summary.get('projects', []) %}
+            <tr>
+              <td>{{ project.name }}</td>
+              <td class="text-end">{{ project.rows }}</td>
+              <td class="text-end">{{ project.valid_rows }}</td>
+              <td class="text-end">{{ project.unique_urls }}</td>
+              <td class="text-end">{{ project.duplicate_rows }}</td>
+              <td class="text-end">{{ project.existing_rows }}</td>
+              <td>{% if project.new_project %}<span class="badge badge-pending">New</span>{% else %}<span class="badge badge-neutral">Existing</span>{% endif %}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+    {% endif %}
+
+    <div class="card">
+      <div class="card-header">
+        Validation messages
+        <span class="hint">{{ error_count }} error(s) · {{ warning_count }} warning(s)</span>
+      </div>
+      <div class="table-wrap">
+        <table class="table mb-0">
+          <thead><tr><th>Severity</th><th>Sheet</th><th class="text-end">Row</th><th>Column</th><th>Message</th><th>Raw value</th></tr></thead>
+          <tbody>
+            {% for error in errors %}
+            <tr>
+              <td>{% if error.severity == 'error' %}<span class="badge badge-problem">Error</span>{% else %}<span class="badge badge-attention">Warning</span>{% endif %}</td>
+              <td class="hint">{{ error.sheet_name or '—' }}</td>
+              <td class="text-end">{{ error.row_number or '—' }}</td>
+              <td class="hint">{{ error.column_name or '—' }}</td>
+              <td>{{ error.message }}</td>
+              <td class="hint mono">{{ error.raw_value|truncate_url(46) if error.raw_value else '—' }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="6" class="hint">No validation messages. The file was read without row-level warnings.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% if errors|length >= 500 %}<div class="card-footer">Showing the first 500 messages. Download the error workbook for the full list.</div>{% endif %}
+    </div>
+  </div>
+
+  <div class="col-lg-4">
+    {% if pending %}
+    <div class="card mb-3">
+      <div class="card-header">Confirm import</div>
+      <div class="card-body">
+        <p class="hint">Committing writes target pages and placements. Review the duplicate and invalid row counts first.</p>
+        <form method="post" action="/imports/{{ batch.id }}/commit" data-once>
+          {{ ui.csrf_field() }}
+          <div class="mb-2">
+            <label class="form-label" for="duplicate_mode">Duplicate handling</label>
+            <select class="form-select" id="duplicate_mode" name="duplicate_mode">
+              <option value="flag" {{ 'selected' if options.duplicate_mode == 'flag' }}>Flag and import</option>
+              <option value="skip" {{ 'selected' if options.duplicate_mode == 'skip' }}>Skip existing</option>
+              <option value="update" {{ 'selected' if options.duplicate_mode == 'update' }}>Update existing</option>
+            </select>
+          </div>
+          <div class="mb-2">
+            <label class="form-label" for="placements_per_target">Placements per target</label>
+            <input class="form-control" type="number" min="0" max="100" id="placements_per_target" name="placements_per_target" value="{{ options.placements_per_target }}">
+          </div>
+          <div class="form-check mb-1">
+            <input class="form-check-input" type="checkbox" id="generate_placements" name="generate_placements" {{ 'checked' if options.generate_placements }}>
+            <label class="form-check-label" for="generate_placements">Generate blank placements</label>
+          </div>
+          <div class="form-check mb-2">
+            <input class="form-check-input" type="checkbox" id="create_projects" name="create_projects" {{ 'checked' if options.create_projects }}>
+            <label class="form-check-label" for="create_projects">Create missing projects</label>
+          </div>
+          <div class="form-check mb-3">
+            <input class="form-check-input" type="checkbox" id="force_reimport" name="force_reimport">
+            <label class="form-check-label" for="force_reimport">Allow re-import of this file</label>
+          </div>
+          <button class="btn btn-brand w-100" type="submit">Commit import</button>
+        </form>
+        <form method="post" action="/imports/{{ batch.id }}/discard" class="mt-2" data-confirm="Discard this preview and delete the uploaded file?">
+          {{ ui.csrf_field() }}
+          <button class="btn btn-outline-danger w-100" type="submit">Discard preview</button>
+        </form>
+      </div>
+    </div>
+    {% elif commit %}
+    <div class="card mb-3">
+      <div class="card-header">Committed result</div>
+      <div class="card-body">
+        <dl class="kv mb-0">
+          <dt>Imported rows</dt><dd>{{ commit.imported_rows }}</dd>
+          <dt>Skipped rows</dt><dd>{{ commit.skipped_rows }}</dd>
+          <dt>Duplicate rows</dt><dd>{{ commit.duplicate_rows }}</dd>
+          <dt>Target pages</dt><dd>{{ commit.target_pages_created }}</dd>
+          <dt>Placements</dt><dd>{{ commit.placements_created }}</dd>
+        </dl>
+        <a class="btn btn-sm btn-brand w-100 mt-3" href="/projects">Open projects</a>
+        {% if batch.kind == 'pages' and batch.status == 'completed' %}
+        <form method="post" action="/pages/imports/{{ batch.id }}/undo" class="mt-2" data-confirm="Undo this page import and move the pages it created to Trash?">
+          {{ ui.csrf_field() }}
+          <button class="btn btn-sm btn-outline-danger w-100" type="submit">Undo page import</button>
+        </form>
+        {% elif batch.kind == 'pages' and batch.status == 'undone' %}
+        <div class="alert alert-warning mt-3 mb-0 py-2">
+          This page import was undone. The pages it created are in Trash and can be restored there.
+        </div>
+        {% endif %}
+      </div>
+    </div>
+    {% else %}
+    <div class="card mb-3">
+      <div class="card-header">Import status</div>
+      <div class="card-body">
+        <p class="hint mb-0">This batch is not awaiting confirmation. {{ batch.error_rows }} error row(s) and {{ batch.skipped_rows }} skipped row(s) were recorded.</p>
+      </div>
+    </div>
+    {% endif %}
+
+    {% if not pending %}
+    <div class="card mb-3">
+      <div class="card-header">Batch and imported data</div>
+      <div class="card-body">
+        <p class="hint">Move this batch and everything it imported to Trash. Restoring the batch from Trash restores its pages and links together.</p>
+        <form method="post" action="/imports/delete" data-confirm="Move this batch and its imported pages/links to Trash? You can restore them from Trash.">
+          {{ ui.csrf_field() }}
+          <input type="hidden" name="batch_ids" value="{{ batch.id }}">
+          <button class="btn btn-sm btn-outline-danger w-100" type="submit">Move batch to Trash</button>
+        </form>
+      </div>
+    </div>
+    {% endif %}
+
+    {% if batch.kind != 'pages' %}
+    <div class="card">
+      <div class="card-header">Count reconciliation</div>
+      <div class="card-body">
+        <p class="hint mb-2">{{ summary.get('reconciliation_note', 'Counts are calculated from the uploaded file.') }}</p>
+        <dl class="kv mb-0">
+          <dt>Current rows</dt><dd>{{ totals.get('rows', 0) }}</dd>
+          <dt>Current unique URLs</dt><dd>{{ totals.get('unique_urls', 0) }}</dd>
+          <dt>October reference</dt><dd>194 rows · 186 unique · 582 slots</dd>
+        </dl>
+      </div>
+    </div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

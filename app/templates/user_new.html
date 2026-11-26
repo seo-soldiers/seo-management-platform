@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% import "macros.html" as ui with context %}
+{% block content %}
+<div class="row g-3">
+  <div class="col-lg-6">
+    <div class="card">
+      <div class="card-header">New account</div>
+      <div class="card-body">
+        <form method="post" action="/users/new" class="row g-3">
+          {{ ui.csrf_field() }}
+          <div class="col-12">
+            <label class="form-label" for="username">Username</label>
+            <input class="form-control" id="username" name="username" required autocomplete="off">
+          </div>
+          <div class="col-12">
+            <label class="form-label" for="display_name">Display name</label>
+            <input class="form-control" id="display_name" name="display_name">
+          </div>
+          <div class="col-sm-6">
+            <label class="form-label" for="role">Role</label>
+            <select class="form-select" id="role" name="role">
+              <option value="user">Publisher</option>
+              <option value="admin">Administrator</option>
+            </select>
+          </div>
+          <div class="col-sm-6">
+            <label class="form-label" for="password">Temporary password</label>
+            <input class="form-control" id="password" name="password" type="password" required minlength="8" autocomplete="new-password">
+            <div class="hint">At least 8 characters. Share it privately.</div>
+          </div>
+          <div class="col-12">
+            <button class="btn btn-brand" type="submit">Create account</button>
+            <a class="btn btn-outline-secondary" href="/users">Cancel</a>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-6">
+    <div class="card h-100">
+      <div class="card-header">How roles work</div>
+      <div class="card-body">
+        <p><strong>Administrator</strong> — sees every project, submission and payment; creates users, assigns projects, reviews uploads, approves payable links and marks payments as paid.</p>
+        <p class="mb-0"><strong>Publisher</strong> — sees only assigned projects; uploads backlink sheets, fixes returned rows and sees a simple payment balance and history.</p>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

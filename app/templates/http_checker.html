@@ -1,0 +1,117 @@
+{% extends "base.html" %}
+{% import "macros.html" as ui with context %}
+{% block content %}
+<div class="row g-3">
+  <div class="col-lg-5">
+    <div class="card mb-3">
+      <div class="card-header">Start an HTTP status check</div>
+      <div class="card-body">
+        <form method="post" action="/http-checker/start" enctype="multipart/form-data" data-once>
+          {{ ui.csrf_field() }}
+          <div class="mb-3">
+            <label class="form-label" for="project_id">Project (optional)</label>
+            <select class="form-select" id="project_id" name="project_id">
+              <option value="">No project — pasted URLs only</option>
+              {% for project in projects %}
+              <option value="{{ project.id }}" {{ 'selected' if selected_project_id == project.id }}>{{ project.name }}</option>
+              {% endfor %}
+            </select>
+          </div>
+
+          <div class="fieldset-title">Source of URLs</div>
+          <div class="mb-2">
+            <div class="form-check">
+              <input class="form-check-input" type="radio" name="mode" id="mode-paste" value="paste" checked>
+              <label class="form-check-label" for="mode-paste">Paste URLs (one per line or comma-separated)</label>
+            </div>
+            <textarea class="form-control mt-2" name="urls_text" rows="5" placeholder="https://example.com/&#10;https://example.com/about"></textarea>
+          </div>
+          <div class="mb-2">
+            <div class="form-check">
+              <input class="form-check-input" type="radio" name="mode" id="mode-project" value="project">
+              <label class="form-check-label" for="mode-project">Use every target URL in the selected project</label>
+            </div>
+          </div>
+          <div class="mb-3">
+            <div class="form-check">
+              <input class="form-check-input" type="radio" name="mode" id="mode-file" value="file">
+              <label class="form-check-label" for="mode-file">Extract URLs from an XLSX or CSV file</label>
+            </div>
+            <input class="form-control form-control-sm mt-2" type="file" name="upload" accept=".xlsx,.csv" aria-label="Backlink URL workbook (XLSX or CSV)">
+            <div class="help-block">Every http(s) URL found in the workbook is extracted; the file is deleted after extraction.</div>
+          </div>
+
+          <div class="row g-2 mb-3">
+            <div class="col-6">
+              <label class="form-label" for="retry_count">Retries for 5xx/timeouts</label>
+              <select class="form-select" id="retry_count" name="retry_count">
+                <option value="0">No retries</option>
+                <option value="1">1 retry</option>
+                <option value="2">2 retries</option>
+              </select>
+            </div>
+            <div class="col-6">
+              <label class="form-label" for="label">Label</label>
+              <input class="form-control" id="label" name="label" placeholder="October audit">
+            </div>
+          </div>
+          <button class="btn btn-brand w-100" type="submit">Start HTTP check</button>
+        </form>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">How results are classified</div>
+      <div class="card-body">
+        <ul class="mb-0 ps-3 hint" style="line-height:1.9">
+          <li><strong>200–299</strong> success; <strong>3xx</strong> redirect (final URL recorded).</li>
+          <li><strong>401 / 403 / 429</strong> are access-restricted, never counted as confirmed broken.</li>
+          <li><strong>404 / 410 / other 4xx / 5xx</strong> are confirmed problems.</li>
+          <li>DNS, TLS, timeout and connection failures store a <em>null</em> status, never HTTP 0.</li>
+          <li>Private, loopback, link-local and cloud-metadata targets are blocked by SSRF protection.</li>
+        </ul>
+        <div class="d-flex gap-2 mt-3">
+          <a class="btn btn-sm btn-outline-brand" href="/broken-links">Broken links</a>
+          <a class="btn btn-sm btn-outline-brand" href="/redirects">Redirects</a>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-7">
+    <div class="card">
+      <div class="card-header">
+        Recent HTTP runs
+        <a class="btn btn-xs btn-outline-brand" href="/history?kind=http">All history</a>
+      </div>
+      <div class="table-wrap">
+        <table class="table table-hover mb-0">
+          <thead><tr><th>Run</th><th>Status</th><th>URLs</th><th>Result mix</th><th class="text-end">Created</th></tr></thead>
+          <tbody>
+            {% for run in runs %}
+            <tr>
+              <td>
+                <a href="/http-checker/runs/{{ run.id }}">{{ run.label|truncate_url(48) }}</a>
+                {% if run.run_type == 'scheduled' %}<span class="badge badge-pending">Scheduled</span>{% endif %}
+              </td>
+              <td>{{ ui.run_badge(run.status) }}</td>
+              <td>{{ run.checked_count }} / {{ run.total_urls }}</td>
+              <td class="hint">
+                {% if run.success_count %}<span class="badge badge-success">{{ run.success_count }} OK</span>{% endif %}
+                {% if run.access_restricted_count %}<span class="badge badge-attention">{{ run.access_restricted_count }} restricted</span>{% endif %}
+                {% if run.client_error_count %}<span class="badge badge-problem">{{ run.client_error_count }} 4xx</span>{% endif %}
+                {% if run.server_error_count %}<span class="badge badge-problem">{{ run.server_error_count }} 5xx</span>{% endif %}
+                {% if run.timeout_count %}<span class="badge badge-inconclusive">{{ run.timeout_count }} timeout</span>{% endif %}
+              </td>
+              <td class="text-end nowrap hint">{{ run.created_at|dt }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="5">{{ ui.empty_state("No HTTP runs yet", "Start a check using the form on the left.") }}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

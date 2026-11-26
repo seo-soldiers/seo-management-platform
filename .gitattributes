@@ -1,0 +1,12 @@
+# Normalize text files to LF so Windows and Linux checkouts agree.
+* text=auto eol=lf
+
+# Keep binary assets untouched.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.gif binary
+*.xlsx binary
+*.docx binary
+*.db binary

@@ -1,0 +1,329 @@
+{% extends "base.html" %}
+{% import "macros.html" as ui with context %}
+{% block header_actions %}
+{% if is_admin %}
+<a class="btn btn-sm btn-outline-brand" href="/submissions?status=review">Review queue</a>
+<a class="btn btn-sm btn-brand" href="/payouts">Payments</a>
+{% else %}
+<a class="btn btn-sm btn-brand" href="/submissions/new">Submit backlinks</a>
+{% endif %}
+{% endblock %}
+
+{% block content %}
+<form class="filter-bar" method="get" action="/dashboard" data-auto-submit>
+  <div class="date-filter">
+    <div>
+      <label class="form-label" for="range">Date range</label>
+      <select class="form-select form-select-sm" id="range" name="range" data-date-preset>
+        <option value="" {{ 'selected' if not preset }}>All time</option>
+        <option value="7d" {{ 'selected' if preset == '7d' }}>Last 7 days</option>
+        <option value="30d" {{ 'selected' if preset == '30d' }}>Last 30 days</option>
+        <option value="90d" {{ 'selected' if preset == '90d' }}>Last 90 days</option>
+        <option value="month" {{ 'selected' if preset == 'month' }}>This month</option>
+        <option value="custom" {{ 'selected' if preset == 'custom' }}>Custom range</option>
+      </select>
+    </div>
+    <div data-custom-date>
+      <label class="form-label" for="start_date">From</label>
+      <input class="form-control form-control-sm" type="date" id="start_date" name="start_date" value="{{ start_date }}">
+    </div>
+    <div data-custom-date>
+      <label class="form-label" for="end_date">To</label>
+      <input class="form-control form-control-sm" type="date" id="end_date" name="end_date" value="{{ end_date }}">
+    </div>
+    <a class="btn btn-sm btn-outline-secondary" href="/dashboard">Reset</a>
+    {% if preset %}<span class="filter-chip">{{ label }}</span>{% endif %}
+    {% if is_admin %}
+    <div class="overview-switch">
+      <label class="form-label mb-0">Overview</label>
+      <div class="segmented" aria-label="Overview scope">
+        <a class="{{ 'active' if all_projects_mode }}" href="{{ request.url.include_query_params(project_id='all') }}">All projects</a>
+        {% if active_project %}<a class="active" href="{{ request.url.include_query_params(project_id=active_project.id) }}">{{ active_project.name }}</a>{% endif %}
+      </div>
+    </div>
+    {% endif %}
+  </div>
+</form>
+
+<div class="stat-grid">
+  <a class="stat is-warning" href="/submissions?status=review">
+    <div class="label">Awaiting review</div>
+    <div class="value">{{ submission_counts.review }}</div>
+    <div class="meta">{{ submission_counts.checking }} still checking</div>
+  </a>
+  <a class="stat is-success" href="/coverage">
+    <div class="label">Approved links</div>
+    <div class="value">{{ placement_totals.approved }}</div>
+    <div class="meta">{{ placement_totals.pending }} pending · {{ placement_totals.returned }} needs correction</div>
+  </a>
+  {% if not is_admin %}
+  <a class="stat is-success" href="/submissions?status=approved">
+    <div class="label">Approved submissions</div>
+    <div class="value">{{ submission_counts.approved }}</div>
+    <div class="meta">{{ submission_counts.returned }} returned for correction</div>
+  </a>
+  <a class="stat is-warning" href="/submissions?status=returned">
+    <div class="label">Returned submissions</div>
+    <div class="value">{{ submission_counts.returned }}</div>
+    <div class="meta">Awaiting a publisher resubmission</div>
+  </a>
+  {% endif %}
+  <div class="stat is-info">
+    <div class="label">Referring domains</div>
+    <div class="value">{{ placement_totals.referring_domains }}</div>
+    <div class="meta">{{ placement_totals.approved_metrics.source_pages }} source pages</div>
+  </div>
+  <a class="stat is-danger" href="{% if is_admin or permissions['payments'] %}/payouts{% else %}/payments{% endif %}">
+    <div class="label">Payment due</div>
+    <div class="value">{{ payout_totals.due|money }}</div>
+    <div class="meta">{{ payout_totals.due_count }} open payout(s)</div>
+  </a>
+  <div class="stat">
+    <div class="label">Gained / lost</div>
+    <div class="value"><span class="diff-add">+{{ placement_totals.gained }}</span> / <span class="diff-remove">−{{ placement_totals.lost }}</span></div>
+    <div class="meta">Net {{ placement_totals.net }} · {{ label }}</div>
+  </div>
+  {% if is_admin %}
+  <a class="stat" href="/pages">
+    <div class="label">Website pages</div>
+    <div class="value">{{ scope_counts.targets }}</div>
+    <div class="meta">Across {{ scope_counts.projects }} project(s)</div>
+  </a>
+  {% endif %}
+</div>
+
+<div class="row g-3 mb-3 overview-charts">
+  <div class="col-lg-4">
+    <div class="card h-100">
+      <div class="card-header">
+        <span>{{ "All projects overview" if all_projects_mode else "Project overview" }}</span>
+        <span class="hint">Submissions by status</span>
+      </div>
+      <div class="card-body">
+        {% if overview_status_chart %}
+        <div class="chart-box small"><canvas id="chart-overview-status"></canvas></div>
+        <script type="application/json" id="chart-overview-status-data">{{ overview_status_chart|json_safe|safe }}</script>
+        {% else %}
+        <div class="hint">No submissions yet. Upload a submission to see the pipeline.</div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-4">
+    <div class="card h-100">
+      <div class="card-header">
+        <span>Link review state</span>
+        <span class="hint">{{ placement_totals.approved }} approved</span>
+      </div>
+      <div class="card-body">
+        {% set link_total = overview_link_chart.approved + overview_link_chart.pending + overview_link_chart.returned + overview_link_chart.planned %}
+        {% if link_total %}
+        <div class="chart-box small"><canvas id="chart-overview-links"></canvas></div>
+        <script type="application/json" id="chart-overview-links-data">{{ overview_link_chart|json_safe|safe }}</script>
+        {% else %}
+        <div class="hint">Link states appear once placements are imported or submitted.</div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-4">
+    <div class="card h-100">
+      <div class="card-header">
+        <span>Gained and lost</span>
+        <span class="hint">Last 6 months</span>
+      </div>
+      <div class="card-body">
+        <div class="chart-box small"><canvas id="chart-overview-trend"></canvas></div>
+        <script type="application/json" id="chart-overview-trend-data">{{ overview_trend|json_safe|safe }}</script>
+      </div>
+    </div>
+  </div>
+</div>
+
+{% if overview_project_chart %}
+<div class="card mb-3 overview-project-chart">
+  <div class="card-header d-flex justify-content-between align-items-center">
+    <span>All projects comparison</span>
+    <span class="hint">Approved, pending and returned links per project</span>
+  </div>
+  <div class="card-body">
+    <div class="chart-box"><canvas id="chart-overview-projects"></canvas></div>
+  </div>
+  <script type="application/json" id="chart-overview-projects-data">{{ overview_project_chart|json_safe|safe }}</script>
+</div>
+{% endif %}
+
+{% if project_breakdown %}
+<div class="card mb-3">
+  <div class="card-header">
+    <span>All projects</span>
+    <span class="hint">{{ label }} · click a row to scope the workspace</span>
+  </div>
+  <div class="table-wrap">
+    <table class="table table-hover mb-0">
+      <thead>
+        <tr>
+          <th>Project</th>
+          <th class="text-end">Pages</th>
+          <th class="text-end">Approved</th>
+          <th class="text-end">Pending</th>
+          <th class="text-end">Needs correction</th>
+          <th class="text-end">Referring domains</th>
+          <th class="text-end">Awaiting review</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in project_breakdown %}
+        <tr data-href="/dashboard?project_id={{ row.project.id }}">
+          <td><a class="fw-semibold" href="/projects/{{ row.project.id }}">{{ row.project.name }}</a></td>
+          <td class="text-end">{{ row.targets }}</td>
+          <td class="text-end">{{ row.approved }}</td>
+          <td class="text-end">{{ row.pending }}</td>
+          <td class="text-end">{{ row.returned }}</td>
+          <td class="text-end">{{ row.referring_domains }}</td>
+          <td class="text-end">{{ row.awaiting }}</td>
+          <td class="text-end"><span class="row-chevron">›</span></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+
+<div class="row g-3 mb-3">
+  <div class="col-lg-5">
+    <div class="card h-100">
+      <div class="card-header d-flex justify-content-between align-items-center">
+        <span>Deadlines</span>
+        <span class="hint">{{ deadlines|length }} open</span>
+      </div>
+      <div class="table-wrap">
+        <table class="table mb-0">
+          <thead><tr><th>Submission</th><th>Due</th><th>Status</th></tr></thead>
+          <tbody>
+            {% for item in deadlines %}
+            {% set state = deadline_status(item.due_at) %}
+            <tr data-href="/submissions/{{ item.id }}">
+              <td><a href="/submissions/{{ item.id }}">#{{ item.id }} · {{ item.period_label }}</a></td>
+              <td><span class="badge {{ state.badge }}">{{ state.label }}</span><div class="hint">{{ item.due_at|date }}</div></td>
+              <td>{{ status_labels.get(item.status, item.status) }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="3">{{ ui.empty_state("No open deadlines", "Set a deadline on a submission to track it here.") }}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-7">
+    <div class="card h-100">
+      <div class="card-header d-flex justify-content-between align-items-center">
+        <span>{{ "Latest submissions" if is_admin else "My submissions" }}</span>
+        <a class="btn btn-xs btn-outline-brand" href="/submissions">View all</a>
+      </div>
+      <div class="table-wrap">
+        <table class="table table-hover mb-0">
+          <thead><tr><th>#</th><th>Project</th><th>Period</th><th>Status</th><th class="text-end">Submitted</th></tr></thead>
+          <tbody>
+            {% for item in submissions %}
+            <tr data-href="/submissions/{{ item.id }}">
+              <td><a class="fw-semibold" href="/submissions/{{ item.id }}">#{{ item.id }}</a></td>
+              <td>{{ item.project.name if item.project else "—" }}</td>
+              <td>{{ item.period_label }}</td>
+              <td>
+                {% if item.status == 'approved' %}<span class="badge badge-success">Approved</span>
+                {% elif item.status == 'returned' %}<span class="badge badge-attention">Needs correction</span>
+                {% elif item.status == 'checking' %}<span class="badge badge-pending">Checking</span>
+                {% elif item.status == 'draft' %}<span class="badge badge-neutral">Draft</span>
+                {% else %}<span class="badge badge-pending">Pending review</span>{% endif %}
+              </td>
+              <td class="text-end nowrap">{{ item.created_at|date }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="5">{{ ui.empty_state("No submissions yet", "Uploads appear here as soon as they are received.", "/submissions/new", "New submission") }}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-3">
+  <div class="col-lg-7">
+    <div class="card h-100">
+      <div class="card-header d-flex justify-content-between align-items-center">
+        <span>Top referring domains</span>
+        <a class="btn btn-xs btn-outline-brand" href="/coverage">Coverage</a>
+      </div>
+      <div class="card-body">
+        {% if placement_totals.top_domains %}
+        <div>
+          {% for domain in placement_totals.top_domains %}<span class="domain-chip">{{ domain }}</span>{% endfor %}
+        </div>
+        {% else %}
+        <div class="hint">Referring domains appear after backlinks are approved.</div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-5">
+    <div class="card h-100">
+      <div class="card-header d-flex justify-content-between align-items-center">
+        <span>Recent payments</span>
+        <a class="btn btn-xs btn-outline-brand" href="{% if is_admin %}/payouts{% else %}/payments{% endif %}">Open</a>
+      </div>
+      <div class="table-wrap">
+        <table class="table mb-0">
+          <thead><tr><th>#</th><th>Project</th><th class="text-end">Links</th><th class="text-end">Amount</th><th>Status</th></tr></thead>
+          <tbody>
+            {% for payout in payouts %}
+            <tr>
+              <td>#{{ payout.id }}</td>
+              <td>{{ payout.project.name if payout.project else "—" }}</td>
+              <td class="text-end">{{ payout.link_count }}</td>
+              <td class="text-end">{{ payout.amount|money }}</td>
+              <td><span class="badge {{ 'badge-success' if payout.status in ('paid','accepted') else 'badge-attention' if payout.status == 'disputed' else 'badge-pending' }}">{{ payout.status|replace('_',' ')|title }}</span></td>
+            </tr>
+            {% else %}
+            <tr><td colspan="5">{{ ui.empty_state("No payments yet", "Approved submissions create a payout automatically.") }}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="card mt-3 overview-timeline">
+  <div class="card-header d-flex justify-content-between align-items-center">
+    <span>Activity timeline</span>
+    <span class="hint">{{ "All projects" if all_projects_mode else active_project.name }} · {{ label }}</span>
+  </div>
+  {% if activity_timeline %}
+  <div class="card-body">
+    <div class="timeline">
+      {% for event in activity_timeline %}
+      <div class="item">
+        <div class="when">{{ event.at|dt }} · {{ event.project }}</div>
+        <div>
+          <span class="badge {{ event.badge }}">{{ event.label }}</span>
+          <a href="{{ event.url }}">{{ event.title|truncate_url(72) }}</a>
+        </div>
+        {% if event.detail %}<div class="hint">{{ event.detail|truncate_url(90) }}</div>{% endif %}
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+  {% else %}
+  <div class="card-body"><div class="hint">No activity in this range yet.</div></div>
+  {% endif %}
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/js/overview-charts.js?v={{ asset_version }}"></script>
+{% endblock %}

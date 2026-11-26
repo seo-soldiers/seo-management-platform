@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% import "macros.html" as ui with context %}
+{% block header_actions %}
+<a class="btn btn-sm btn-outline-brand" href="/exports/http-errors.xlsx{% if selected_project_id %}?project_id={{ selected_project_id }}{% endif %}">Export XLSX</a>
+<a class="btn btn-sm btn-outline-brand" href="/http-checker">New check</a>
+{% endblock %}
+
+{% block content %}
+<div class="filter-bar">
+  <form method="get" action="/broken-links" data-filter-form>
+    {{ ui.project_select(projects, selected_project_id) }}
+    <a class="btn btn-sm btn-outline-secondary" href="/broken-links">Reset</a>
+  </form>
+</div>
+
+<div class="alert alert-info py-2">
+  Only confirmed failures are listed: 4xx other than 401/403/429, 5xx, and transport failures. Access-restricted pages and SSRF-blocked targets are excluded.
+</div>
+
+<!-- filter:fragment:start -->
+<div data-filter-results aria-live="polite">
+<div class="card">
+  <div class="card-header">
+    Broken or unreachable URLs
+    <span class="hint">{{ page.total }} result{{ '' if page.total == 1 else 's' }}</span>
+  </div>
+  <div class="table-wrap">
+    <table class="table table-hover mb-0">
+      <thead>
+        <tr><th>URL</th><th>Status</th><th>Error</th><th>Final URL</th><th class="text-end">Hops</th><th class="text-end">Checked</th></tr>
+      </thead>
+      <tbody>
+        {% for result in page.items %}
+        <tr>
+          <td class="url-cell"><span class="url">{{ result.url|truncate_url(62) }}</span></td>
+          <td>{{ ui.http_badge(result.http_status, result.error_category) }}</td>
+          <td class="hint">{{ (result.error_category or 'http_error')|replace('_', ' ')|title }}{% if result.error_message %}<div>{{ result.error_message|truncate_url(50) }}</div>{% endif %}</td>
+          <td class="url-cell"><span class="url">{{ result.final_url|truncate_url(48) if result.final_url else '—' }}</span></td>
+          <td class="text-end">{{ result.redirect_hops }}</td>
+          <td class="text-end nowrap hint">{{ result.checked_at|dt }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="6">{{ ui.empty_state("No broken links", "Run an HTTP check. Confirmed failures will appear here; restricted or unreachable pages are handled separately.", "/http-checker", "Open HTTP checker") }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{{ ui.pagination(page) }}
+</div>
+<!-- filter:fragment:end -->
+{% endblock %}

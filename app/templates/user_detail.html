@@ -1,0 +1,107 @@
+{% extends "base.html" %}
+{% import "macros.html" as ui with context %}
+{% block header_actions %}
+<a class="btn btn-sm btn-outline-secondary" href="/users">Back to users</a>
+{% endblock %}
+
+{% block content %}
+<div class="row g-3 mb-3">
+  <div class="col-lg-4">
+    <div class="card h-100">
+      <div class="card-header">Account</div>
+      <div class="card-body">
+        <h5 class="mb-1">{{ account.username }}</h5>
+        <div class="hint mb-3">{{ account.display_name or "No display name" }}</div>
+        <div class="mb-2"><span class="badge {{ 'badge-info' if account.role == 'admin' else 'badge-neutral' }}">{{ account.role|title }}</span>
+          {% if account.is_active %}<span class="badge badge-success">Active</span>{% else %}<span class="badge badge-neutral">Disabled</span>{% endif %}
+        </div>
+        <div class="hint">Created {{ account.created_at|dt("%d %b %Y") }}</div>
+        <div class="hint">Last login {{ account.last_login_at|dt("%d %b %Y, %H:%M") if account.last_login_at else "never" }}</div>
+        <hr>
+        <form method="post" action="/users/{{ account.id }}/password" class="row g-2">
+          {{ ui.csrf_field() }}
+          <div class="col-12">
+            <label class="form-label" for="password">Reset password</label>
+            <input class="form-control form-control-sm" id="password" name="password" type="password" minlength="8" required autocomplete="new-password">
+          </div>
+          <div class="col-12"><button class="btn btn-sm btn-outline-brand" type="submit">Update password</button></div>
+        </form>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-8">
+    <div class="stat-grid">
+      <div class="stat"><div class="label">Projects</div><div class="value">{{ projects|length }}</div><div class="meta">Assigned</div></div>
+      <div class="stat is-info"><div class="label">Due</div><div class="value">{{ balance.due|money }}</div><div class="meta">Not paid yet</div></div>
+      <div class="stat is-success"><div class="label">Paid</div><div class="value">{{ balance.paid|money }}</div><div class="meta">Lifetime</div></div>
+      <div class="stat"><div class="label">Submissions</div><div class="value">{{ submissions|length }}</div><div class="meta">Recent 20</div></div>
+    </div>
+    <div class="card">
+      <div class="card-header">Assigned projects</div>
+      <div class="table-wrap">
+        <table class="table mb-0">
+          <thead><tr><th>Project</th><th class="text-end">Rate</th><th>Status</th></tr></thead>
+          <tbody>
+            {% for project in projects %}
+            <tr>
+              <td><a href="/projects/{{ project.id }}">{{ project.name }}</a></td>
+              <td class="text-end">{{ project.payout_rate|money }}</td>
+              <td>{% if project.is_archived %}<span class="badge badge-neutral">Archived</span>{% else %}<span class="badge badge-success">Active</span>{% endif %}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="3" class="hint">No projects assigned. Assign an owner from the project edit page.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-3">
+  <div class="col-lg-6">
+    <div class="card h-100">
+      <div class="card-header">Recent submissions</div>
+      <div class="table-wrap">
+        <table class="table mb-0">
+          <thead><tr><th>#</th><th>Project</th><th>Status</th><th class="text-end">Approved</th></tr></thead>
+          <tbody>
+            {% for item in submissions %}
+            <tr>
+              <td><a href="/submissions/{{ item.id }}">#{{ item.id }}</a></td>
+              <td>{{ item.project.name if item.project else "—" }}</td>
+              <td class="hint">{{ item.status|title }}</td>
+              <td class="text-end">{{ item.approved_count }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="4" class="hint">No submissions yet.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-6">
+    <div class="card h-100">
+      <div class="card-header">Recent payments</div>
+      <div class="table-wrap">
+        <table class="table mb-0">
+          <thead><tr><th>#</th><th>Project</th><th class="text-end">Amount</th><th>Status</th></tr></thead>
+          <tbody>
+            {% for payout in payouts %}
+            <tr>
+              <td>#{{ payout.id }}</td>
+              <td>{{ payout.project.name if payout.project else "—" }}</td>
+              <td class="text-end">{{ payout.amount|money }}</td>
+              <td><span class="badge {{ 'badge-success' if payout.status == 'paid' else 'badge-attention' }}">{{ payout.status|title }}</span></td>
+            </tr>
+            {% else %}
+            <tr><td colspan="4" class="hint">No payments yet.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% import "macros.html" as ui with context %}
+{% block header_actions %}
+{% if project %}
+<a class="btn btn-sm btn-outline-secondary" href="/projects/{{ project.id }}">Project overview</a>
+<a class="btn btn-sm btn-outline-secondary" href="/pages?project_id={{ project.id }}">Full page inventory</a>
+<form method="post" action="/projects/{{ project.id }}/delete" class="d-inline" data-confirm="Move this project to Trash? All its pages and backlinks will be moved with it.">
+  {{ ui.csrf_field() }}
+  <button class="btn btn-sm btn-outline-danger" type="submit">Delete</button>
+</form>
+{% endif %}
+{% endblock %}
+{% block content %}
+{% if project %}
+<div class="page-toolbar">
+  <div class="hint">Manage this project and its website pages in one place. Changes are saved independently.</div>
+  <div class="d-flex gap-2">
+    <a class="btn btn-sm btn-outline-brand" href="#project-details">Project details</a>
+    <a class="btn btn-sm btn-outline-brand" href="#project-pages">Website pages</a>
+  </div>
+</div>
+{% endif %}
+<div class="row g-3">
+  <div class="col-lg-7">
+    <div class="card" id="project-details">
+      <div class="card-header">{{ "Edit project" if project else "New project" }}</div>
+      <div class="card-body">
+        <form method="post" action="{{ '/projects/' ~ project.id ~ '/edit' if project else '/projects/new' }}" class="row g-3">
+          {{ ui.csrf_field() }}
+          <div class="col-12">
+            <label class="form-label" for="name">Project name</label>
+            <input class="form-control" id="name" name="name" value="{{ project.name if project else '' }}" required>
+          </div>
+          <div class="col-12">
+            <label class="form-label" for="website_url">Website URL</label>
+            <input class="form-control" id="website_url" name="website_url" value="{{ project.website_url or '' if project else '' }}" placeholder="https://example.com">
+          </div>
+          <div class="col-12">
+            <label class="form-label" for="gsc_property">GSC property</label>
+            <input class="form-control" id="gsc_property" name="gsc_property" value="{{ project.gsc_property or '' if project else '' }}" placeholder="sc-domain:example.com or https://example.com/">
+            <div class="form-text">Optional. Map this project to a Google Search Console property for Search Analytics and URL Inspection.</div>
+          </div>
+          <div class="col-sm-6">
+            <label class="form-label" for="owner_id">Publisher</label>
+            <select class="form-select" id="owner_id" name="owner_id">
+              <option value="">Unassigned</option>
+              {% for owner in owners %}
+              <option value="{{ owner.id }}" {{ 'selected' if project and project.owner_id == owner.id }}>{{ owner.username }}{% if owner.display_name %} ({{ owner.display_name }}){% endif %}</option>
+              {% endfor %}
+            </select>
+            <div class="hint">The publisher sees only projects assigned to them.</div>
+          </div>
+          <div class="col-sm-6">
+            <label class="form-label" for="payout_rate">Rate per link</label>
+            <input class="form-control" id="payout_rate" name="payout_rate" type="number" step="0.01" min="0" value="{{ '%.2f'|format(project.payout_rate) if project else '' }}" placeholder="0.00">
+          </div>
+          <div class="col-12">
+            <label class="form-label" for="notes">Notes</label>
+            <textarea class="form-control" id="notes" name="notes" rows="3">{{ project.notes or '' if project else '' }}</textarea>
+          </div>
+          <div class="col-12">
+            <button class="btn btn-brand" type="submit">{{ "Save changes" if project else "Create project" }}</button>
+            <a class="btn btn-outline-secondary" href="{{ '/projects/' ~ project.id if project else '/projects' }}">Cancel</a>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-5">
+    <div class="card h-100">
+      <div class="card-header">Payment rate</div>
+      <div class="card-body">
+        <p>The payment for an approved submission is simply:</p>
+        <p class="fw-semibold">approved links × rate per link</p>
+        <p class="hint mb-0">Only links that were verified live, not flagged as duplicates and not returned by the admin are counted. Admins can change the rate at any time; existing payments keep the rate they were created with.</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+{% if project %}
+{% include "_target_pages_card.html" %}
+{% endif %}
+{% endblock %}

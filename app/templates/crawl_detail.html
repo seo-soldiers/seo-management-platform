@@ -1,0 +1,214 @@
+{% extends "base.html" %}
+{% import "macros.html" as ui with context %}
+{% block header_actions %}
+<a class="btn btn-sm btn-outline-brand" href="/crawler/runs/{{ run.id }}/export/xlsx">XLSX</a>
+<a class="btn btn-sm btn-outline-brand" href="/crawler/runs/{{ run.id }}/export/csv">CSV</a>
+<a class="btn btn-sm btn-outline-brand" href="/crawler/runs/{{ run.id }}/export/docx">DOCX</a>
+{% if run.status in ['pending', 'running'] %}
+<button class="btn btn-sm btn-outline-danger" type="button" data-cancel-run>Cancel crawl</button>
+{% endif %}
+<form method="post" action="/crawler/runs/{{ run.id }}/delete" class="m-0 d-inline" data-confirm="Move this crawl to Trash?">
+  {{ ui.csrf_field() }}
+  <button class="btn btn-sm btn-outline-danger" type="submit">Delete crawl</button>
+</form>
+{% endblock %}
+
+{% block content %}
+<div data-run-kind="crawl" data-run-id="{{ run.id }}" data-run-active="{{ '1' if run.status in ['pending','running'] else '0' }}">
+  <div class="card mb-3">
+    <div class="card-body">
+      <div class="d-flex justify-content-between align-items-start flex-wrap gap-3">
+        <div>
+          <div class="d-flex align-items-center gap-2 flex-wrap">
+{% if run.label %}<h2 class="section-title mb-0">{{ run.label }}</h2>{% endif %}
+            <h2 class="section-title mb-0"><a href="{{ run.start_url }}" target="_blank" rel="noopener noreferrer">{{ run.start_url|truncate_url(70) }}</a></h2>
+            <span class="badge status-{{ run.status }}" data-run-status>{{ run.status|replace("_", " ")|title }}</span>
+            {% if run.triggered_by %}<span class="badge badge-neutral">{{ run.triggered_by|title }}</span>{% endif %}
+          </div>
+          <div class="hint mt-1">
+            Run #{{ run.id }} · {{ project.name if project else "No project" }}
+            · depth {{ run.max_depth }} · max {{ run.max_pages }} pages
+            {% if run.job_id %} · job <span class="mono">{{ run.job_id }}</span>{% endif %}
+          </div>
+        </div>
+        <div class="text-end hint">
+          <div>Started {{ run.started_at|dt if run.started_at else "—" }}</div>
+          <div>Duration <span data-run-duration data-started="{{ run.started_at.isoformat() if run.started_at else '' }}" data-ended="{{ run.completed_at.isoformat() if run.completed_at else '' }}">{{ duration }}</span></div>
+        </div>
+      </div>
+
+      <div class="d-flex justify-content-between mt-3 mb-1">
+        <span class="hint"><span data-progress-text>{{ run.crawled_count }} / {{ run.total_pages }}</span> pages crawled</span>
+        <span class="hint">{{ progress }}%</span>
+      </div>
+      <div class="progress">
+        <div class="progress-bar {{ 'is-running' if run.status in ['pending','running'] }}" data-progress-bar style="width: {{ progress }}%" role="progressbar" aria-valuenow="{{ progress }}" aria-valuemin="0" aria-valuemax="100"></div>
+      </div>
+
+      {% if run.error_message %}<div class="alert alert-warning mt-3 mb-0 py-2">{{ run.error_message }}</div>{% endif %}
+      {% if run.robots_status or run.sitemap_status %}
+      <div class="d-flex gap-3 mt-2 hint flex-wrap">
+        {% if run.robots_status %}<span>robots.txt: {{ run.robots_status }}</span>{% endif %}
+        {% if run.sitemap_status %}<span>sitemap: {{ run.sitemap_status }}</span>{% endif %}
+      </div>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="stat-grid">
+    <div class="stat"><div class="label">Pages crawled</div><div class="value">{{ run.crawled_count }}</div><div class="meta">of {{ run.total_pages }} discovered</div></div>
+    <div class="stat is-danger"><div class="label">Page errors</div><div class="value">{{ run.error_count }}</div><div class="meta">4xx / 5xx / no response</div></div>
+    <div class="stat is-warning"><div class="label">Broken links</div><div class="value">{{ run.broken_link_count }}</div><div class="meta">Confirmed link targets</div></div>
+    <div class="stat is-info"><div class="label">Canonicals</div><div class="value">{{ canonical_count }}</div><div class="meta">Pages declaring a canonical</div></div>
+    <div class="stat is-warning"><div class="label">Orphans</div><div class="value">{{ orphan_count }}</div><div class="meta">Discovered but not linked internally</div></div>
+  </div>
+
+  <div class="row g-3 mb-3">
+    <div class="col-lg-8">
+      <div class="card h-100">
+        <div class="card-header">HTTP status distribution</div>
+        <div class="card-body">
+          {% if status_counts %}
+          <div class="d-flex flex-wrap gap-2">
+            {% for status, count in status_counts %}
+            <span class="badge {{ status|http_badge_class }}">{{ status if status is not none else "No response" }} · {{ count }}</span>
+            {% endfor %}
+          </div>
+          {% else %}
+          <div class="hint">No page results yet.</div>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+    <div class="col-lg-4">
+      <div class="card h-100">
+        <div class="card-header">Filters</div>
+        <div class="card-body">
+          <div class="d-flex flex-wrap gap-2 mb-2">
+            <a class="btn btn-xs {{ 'btn-brand' if status_filter == 'errors' else 'btn-outline-brand' }}" href="/crawler/runs/{{ run.id }}?status_filter=errors{% if page_type %}&amp;page_type={{ page_type }}{% endif %}">Errors</a>
+            <a class="btn btn-xs {{ 'btn-brand' if status_filter == 'redirects' else 'btn-outline-brand' }}" href="/crawler/runs/{{ run.id }}?status_filter=redirects{% if page_type %}&amp;page_type={{ page_type }}{% endif %}">Redirects</a>
+            <a class="btn btn-xs {{ 'btn-brand' if status_filter == 'orphans' else 'btn-outline-brand' }}" href="/crawler/runs/{{ run.id }}?status_filter=orphans{% if page_type %}&amp;page_type={{ page_type }}{% endif %}">Orphans</a>
+            <a class="btn btn-xs {{ 'btn-brand' if status_filter == 'missing_meta' else 'btn-outline-brand' }}" href="/crawler/runs/{{ run.id }}?status_filter=missing_meta{% if page_type %}&amp;page_type={{ page_type }}{% endif %}">Missing meta</a>
+            <a class="btn btn-xs {{ 'btn-brand' if status_filter == 'canonical_issues' else 'btn-outline-brand' }}" href="/crawler/runs/{{ run.id }}?status_filter=canonical_issues{% if page_type %}&amp;page_type={{ page_type }}{% endif %}">Canonical issues</a>
+            {% if status_filter %}<a class="btn btn-xs btn-outline-secondary" href="/crawler/runs/{{ run.id }}">Clear</a>{% endif %}
+          </div>
+          <form method="get" action="/crawler/runs/{{ run.id }}" class="d-flex gap-2" data-filter-form>
+            <input type="hidden" name="status_filter" value="{{ status_filter }}">
+            <input type="hidden" name="page_type" value="{{ page_type }}">
+            <input class="form-control form-control-sm" name="q" value="{{ q }}" placeholder="Search URL or title">
+            <select class="form-select form-select-sm" name="per_page" aria-label="Rows per page" style="min-width:90px">
+              {% for n in [30, 50, 100, 200] %}<option value="{{ n }}" {{ 'selected' if page.per_page == n }}>{{ n }}</option>{% endfor %}
+              <option value="all" {{ 'selected' if page.per_page >= 100000 }}>All</option>
+            </select>
+          </form>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- filter:fragment:start -->
+  <div data-filter-results aria-live="polite">
+  <div class="card mb-3">
+    <div class="card-header">
+      Crawled pages
+      <span class="hint">{{ page.total }} page{{ '' if page.total == 1 else 's' }}</span>
+    </div>
+    <div class="table-wrap">
+      <table class="table table-hover mb-0">
+        <thead>
+          <tr><th>URL</th><th>Status</th><th>Title</th><th>Meta</th><th class="text-end">Words</th><th class="text-end">Links</th><th class="text-end">Img alt</th><th>Flags</th></tr>
+        </thead>
+        <tbody>
+          {% for item in page.items %}
+          <tr>
+            <td class="url-cell">
+              <a class="url" href="{{ item.url }}" target="_blank" rel="noopener noreferrer">{{ item.url|truncate_url(58) }}</a>
+              {% if item.final_url and item.final_url != item.url %}<span class="meta">→ <a href="{{ item.final_url }}" target="_blank" rel="noopener noreferrer">{{ item.final_url|truncate_url(50) }}</a></span>{% endif %}
+              {% if item.depth %}<span class="meta">depth {{ item.depth }}</span>{% endif %}
+            </td>
+            <td>{{ ui.http_badge(item.http_status, item.error_category) }}</td>
+            <td class="url-cell">
+              <span class="url">{{ item.title|truncate_url(46) if item.title else "—" }}</span>
+              {% if item.h1 %}<span class="meta">H1: {{ item.h1[0]|truncate_url(40) }}</span>{% endif %}
+            </td>
+            <td class="hint">{{ "Missing" if not item.meta_description else (item.meta_description|truncate_url(38)) }}</td>
+            <td class="text-end">{{ item.word_count if item.word_count is not none else "—" }}</td>
+            <td class="text-end hint">{{ item.internal_links_count }} / {{ item.external_links_count }}</td>
+            <td class="text-end">{{ item.images_missing_alt }}</td>
+            <td>
+              {% if item.is_orphan %}<span class="badge badge-attention">Orphan</span>{% endif %}
+              {% if item.canonical_url and item.canonical_url != item.url %}<span class="badge badge-pending" title="{{ item.canonical_url }}">Canonical differs</span>{% endif %}
+              {% if item.canonical_status and item.canonical_status >= 400 %}<span class="badge badge-problem">Canonical {{ item.canonical_status }}</span>{% endif %}
+              {% if item.meta_robots and 'noindex' in item.meta_robots %}<span class="badge badge-warning">noindex</span>{% endif %}
+            </td>
+          </tr>
+          {% else %}
+          <tr><td colspan="8">{{ ui.empty_state("No pages match", "The crawl may still be starting, or no page matches these filters.") }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+  {{ ui.pagination(page) }}
+
+  <div class="card mb-3">
+    <div class="card-header">Outbound domains <span class="hint">{{ outbound_total }} external link{{ '' if outbound_total == 1 else 's' }} · {{ outbound_domains|length }} unique domain{{ '' if outbound_domains|length == 1 else 's' }}</span></div>
+    <div class="table-wrap" style="max-height: 320px; overflow: auto;">
+      <table class="table table-hover mb-0">
+        <thead><tr><th>Domain</th><th class="text-end">Links</th></tr></thead>
+        <tbody>
+          {% for row in outbound_domains[:100] %}
+          <tr>
+            <td class="url-cell"><span class="url">{{ row.domain }}</span></td>
+            <td class="text-end">{{ row.count }}</td>
+          </tr>
+          {% else %}
+          <tr><td colspan="2" class="empty">No external links discovered.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if outbound_domains|length > 100 %}<div class="card-body hint">Showing the first 100 of {{ outbound_domains|length }} domains.</div>{% endif %}
+  </div>
+
+  <div class="card" id="links">
+    <div class="card-header">
+      Discovered links
+      <div class="d-flex gap-2 flex-wrap">
+        <a class="btn btn-xs {{ 'btn-brand' if not page_type else 'btn-outline-brand' }}" href="/crawler/runs/{{ run.id }}#links">All</a>
+        <a class="btn btn-xs {{ 'btn-brand' if page_type == 'broken' else 'btn-outline-brand' }}" href="/crawler/runs/{{ run.id }}?page_type=broken#links">Broken</a>
+        <a class="btn btn-xs {{ 'btn-brand' if page_type == 'external' else 'btn-outline-brand' }}" href="/crawler/runs/{{ run.id }}?page_type=external#links">External</a>
+        <a class="btn btn-xs {{ 'btn-brand' if page_type == 'internal' else 'btn-outline-brand' }}" href="/crawler/runs/{{ run.id }}?page_type=internal#links">Internal</a>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table class="table table-hover mb-0">
+        <thead><tr><th>Source page</th><th>Target</th><th>Anchor</th><th>Rel</th><th>Status</th><th>Type</th></tr></thead>
+        <tbody>
+          {% for link in link_page.items %}
+          <tr>
+            <td class="url-cell"><span class="url">{{ link.source_url|truncate_url(44) }}</span></td>
+            <td class="url-cell">
+              <span class="url">{{ link.target_url|truncate_url(48) }}</span>
+              {% if link.final_url and link.final_url != link.target_url %}<span class="meta">→ {{ link.final_url|truncate_url(42) }}</span>{% endif %}
+            </td>
+            <td>{{ link.link_text|truncate_url(26) if link.link_text else "—" }}</td>
+            <td>{{ link.rel or "—" }}</td>
+            <td>
+              {{ ui.http_badge(link.http_status, link.error_category) }}
+              {% if link.is_broken %}<span class="badge badge-problem">Broken</span>{% endif %}
+            </td>
+            <td>{% if link.is_internal %}<span class="badge badge-neutral">Internal</span>{% else %}<span class="badge badge-neutral">External</span>{% endif %}</td>
+          </tr>
+          {% else %}
+          <tr><td colspan="6">{{ ui.empty_state("No links recorded", "Links appear here as pages are parsed.") }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+  {{ ui.pagination(link_page, "link_page") }}
+  </div>
+  <!-- filter:fragment:end -->
+</div>
+{% endblock %}

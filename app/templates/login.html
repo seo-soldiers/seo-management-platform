@@ -1,0 +1,68 @@
+{% import "macros.html" as ui with context %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Sign in · {{ app_name }}</title>
+  <link rel="stylesheet" href="/static/vendor/bootstrap.min.css">
+  <link rel="stylesheet" href="/static/css/app.css">
+  <link rel="icon" href="/favicon.ico" type="image/svg+xml">
+</head>
+<body>
+<div class="login-wrap">
+  <section class="login-art">
+    <div>
+      <div class="d-flex align-items-center gap-2 mb-5">
+        <img class="login-logo" src="/static/img/freshora-logo.webp" alt="Freshora Digital Technologies">
+        <strong class="text-white">{{ app_name }}</strong>
+      </div>
+      <h1>Every backlink checked before it is paid.</h1>
+      <p class="mt-3">Publishers upload their backlink sheets. Each link is checked against the live source page, then an administrator approves the payable links. Payment is a simple count of approved links.</p>
+      <div class="mt-4">
+        <div class="feature"><span>✓</span><span>Target URL and keyword verified in the live HTML</span></div>
+        <div class="feature"><span>✓</span><span>Admin review before anything becomes payable</span></div>
+        <div class="feature"><span>✓</span><span>Clear payment history for admins and publishers</span></div>
+      </div>
+    </div>
+    <div class="small" style="color:#7f979b">Private workspace · Authorised access only</div>
+  </section>
+
+  <section class="login-form-side">
+    <div class="login-card">
+      <div class="d-flex justify-content-between align-items-start mb-2">
+        <h2>Sign in</h2>
+        <span class="login-badge">Account</span>
+      </div>
+      <p class="sub">Use the username and password given to you by the administrator.</p>
+
+      {% if error %}
+      <div class="alert alert-danger py-2" role="alert">{{ error }}</div>
+      {% endif %}
+      {% if not configured %}
+      <div class="alert alert-warning py-2" role="alert">
+        No accounts exist yet. Set <code>APP_LOGIN_USERNAME</code> and <code>APP_LOGIN_PASSWORD_HASH</code> to bootstrap the first administrator, or run <code>python -m app.cli create-admin</code>.
+      </div>
+      {% endif %}
+
+      <form method="post" action="/login" autocomplete="off">
+        {{ ui.csrf_field() }}
+        <input type="hidden" name="next" value="{{ next }}">
+        <div class="mb-3">
+          <label class="form-label" for="username">Username</label>
+          <input class="form-control" id="username" name="username" required autofocus autocomplete="username" {% if not configured %}disabled{% endif %}>
+        </div>
+        <div class="mb-3">
+          <label class="form-label" for="password">Password</label>
+          <input class="form-control" id="password" name="password" type="password" required autocomplete="current-password" {% if not configured %}disabled{% endif %}>
+        </div>
+        <button class="btn btn-brand w-100" type="submit" {% if not configured %}disabled{% endif %}>Sign in</button>
+      </form>
+      <div class="hint mt-3">Sessions expire automatically after a period of inactivity. Repeated failed attempts trigger a temporary lockout.</div>
+    </div>
+  </section>
+</div>
+<script src="/static/vendor/bootstrap.bundle.min.js"></script>
+</body>
+</html>

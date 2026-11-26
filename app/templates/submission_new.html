@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% import "macros.html" as ui with context %}
+{% block header_actions %}
+{% if is_admin %}<a class="btn btn-sm btn-outline-brand" href="/pages">Assign pages instead</a>{% endif %}
+<a class="btn btn-sm btn-outline-brand" href="/submissions/template.xlsx">Download template</a>
+{% endblock %}
+
+{% block content %}
+<div class="row g-3">
+  <div class="col-lg-7">
+    <div class="card">
+      <div class="card-header">Upload a backlink sheet</div>
+      <div class="card-body">
+        {% if not projects %}
+        {{ ui.empty_state("No projects assigned", "An administrator must assign at least one project to your account before you can submit backlinks.") }}
+        {% else %}
+        <form method="post" action="/submissions/new" enctype="multipart/form-data" class="row g-3">
+          {{ ui.csrf_field() }}
+          <div class="col-12">
+            <label class="form-label" for="project_id">Project</label>
+            <select class="form-select" id="project_id" name="project_id" required>
+              {% for project in projects %}
+              <option value="{{ project.id }}" {{ 'selected' if selected_project and selected_project.id == project.id }}>{{ project.name }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="col-sm-6">
+            <label class="form-label" for="period_label">Period</label>
+            <input class="form-control" id="period_label" name="period_label" value="{{ default_period }}" placeholder="2026-10">
+            <div class="hint">Any short label, for example the month.</div>
+          </div>
+          <div class="col-sm-6">
+            <label class="form-label" for="upload">File</label>
+            <input class="form-control" type="file" id="upload" name="upload" accept=".xlsx,.csv" required>
+            <div class="hint">XLSX or CSV, up to the server upload limit.</div>
+          </div>
+          {% if is_admin %}
+          <div class="col-sm-6">
+            <label class="form-label" for="placements_per_target">Placements per target</label>
+            <input class="form-control" type="number" min="0" max="100" id="placements_per_target" name="placements_per_target" placeholder="1">
+            <div class="hint">Admin planning only. Publishers always submit one placement per target.</div>
+          </div>
+          {% endif %}
+          <div class="col-sm-6">
+            <label class="form-label" for="due_at">Deadline (optional)</label>
+            <input class="form-control" type="datetime-local" id="due_at" name="due_at">
+          </div>
+          <div class="col-12">
+            <button class="btn btn-brand" type="submit">Upload and preview</button>
+            <span class="hint ms-2">Nothing is saved until you confirm the preview.</span>
+          </div>
+        </form>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-5">
+    <div class="card h-100">
+      <div class="card-header">File format</div>
+      <div class="card-body">
+        <p class="mb-2">One row is one backlink. Required columns:</p>
+        <ol class="ps-3 mb-3">
+          <li><strong>Target URL</strong> — a page already added to the project.</li>
+          <li><strong>Keyword</strong> — the anchor must contain this keyword.</li>
+          <li><strong>Source URL</strong> — the live page that should hold the link.</li>
+        </ol>
+        <p class="mb-2">Optional columns: <strong>Anchor Text</strong>, <strong>Published Date</strong>, <strong>Notes</strong>.</p>
+        <div class="hint">
+          Each row is fetched and checked automatically. A link counts only when the
+          source page really contains a link to the target URL and its anchor text
+          contains the keyword. The admin then reviews the upload before it is paid.
+        </div>
+        <a class="btn btn-sm btn-outline-brand mt-3" href="/submissions/template.xlsx">Download XLSX template</a>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

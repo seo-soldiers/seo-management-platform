@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% import "macros.html" as ui with context %}
+{% block header_actions %}
+{% if is_admin %}
+<a class="btn btn-sm btn-outline-secondary" href="/pages?project_id={{ project.id }}">Website pages</a>
+<form method="post" action="/projects/{{ project.id }}/crawl" class="d-inline">
+  {{ ui.csrf_field() }}
+  <button class="btn btn-sm btn-brand" type="submit">Crawl site</button>
+</form>
+<form method="post" action="/projects/{{ project.id }}/scan" class="d-inline">
+  {{ ui.csrf_field() }}
+  <button class="btn btn-sm btn-outline-brand" type="submit">Full scan</button>
+</form>
+<a class="btn btn-sm btn-outline-secondary" href="/projects/{{ project.id }}/edit">Edit project</a>
+<form method="post" action="/projects/{{ project.id }}/archive" class="d-inline">
+  {{ ui.csrf_field() }}
+  <button class="btn btn-sm btn-outline-secondary" type="submit">{{ "Restore" if project.is_archived else "Archive" }}</button>
+</form>
+<form method="post" action="/projects/{{ project.id }}/delete" class="d-inline" data-confirm="Move this project to Trash?">
+  {{ ui.csrf_field() }}
+  <button class="btn btn-sm btn-outline-danger" type="submit">Delete</button>
+</form>
+{% endif %}
+{% endblock %}
+
+{% block content %}
+<div class="stat-grid">
+  <div class="stat">
+    <div class="label">Target pages</div>
+    <div class="value">{{ counts.unique_targets }}</div>
+    <div class="meta">{{ counts.duplicates }} duplicate row(s)</div>
+  </div>
+  <div class="stat is-success">
+    <div class="label">Approved links</div>
+    <div class="value">{{ approved_links }}</div>
+    <div class="meta">Counted for payment</div>
+  </div>
+  <div class="stat is-warning">
+    <div class="label">Backlink rows</div>
+    <div class="value">{{ counts.placements }}</div>
+    <div class="meta">{{ counts.source_missing }} without a source URL</div>
+  </div>
+  {% if is_admin %}
+  <div class="stat is-info">
+    <div class="label">Rate per link</div>
+    <div class="value">{{ project.payout_rate|money }}</div>
+    <div class="meta">Owner: {{ project.owner.username if project.owner else "unassigned" }}</div>
+  </div>
+  {% else %}
+  <div class="stat is-info">
+    <div class="label">Rate per link</div>
+    <div class="value">{{ project.payout_rate|money }}</div>
+    <div class="meta">Approved links only</div>
+  </div>
+  {% endif %}
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-lg-7">
+    {% include "_target_pages_card.html" %}
+  </div>
+
+  <div class="col-lg-5">
+    <div class="card h-100">
+      <div class="card-header">Recent submissions</div>
+      <div class="table-wrap">
+        <table class="table mb-0">
+          <thead><tr><th>#</th><th>Period</th><th>Status</th><th class="text-end">Approved</th></tr></thead>
+          <tbody>
+            {% for item in submissions %}
+            <tr>
+              <td><a href="/submissions/{{ item.id }}">#{{ item.id }}</a></td>
+              <td>{{ item.period_label }}</td>
+              <td class="hint">{{ item.status|title }}</td>
+              <td class="text-end">{{ item.approved_count }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="4" class="hint">No submissions for this project yet.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+{% endblock %}

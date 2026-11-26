@@ -1,0 +1,255 @@
+{% extends "base.html" %}
+{% import "macros.html" as ui with context %}
+{% block header_actions %}
+{% if is_admin %}<a class="btn btn-sm btn-outline-brand" href="/pages/template.xlsx">Download template</a>{% endif %}
+{% endblock %}
+
+{% block content %}
+<div class="row g-3 mb-3">
+  <div class="col-lg-5">
+    <div class="card h-100">
+      <div class="card-header">Import website pages</div>
+      <div class="card-body">
+        {% if not is_admin %}
+        <div class="hint">You can see the pages that were assigned to you through your submissions. An administrator manages imports and the full inventory.</div>
+        {% elif not projects %}
+        {{ ui.empty_state("No projects", "Create a project before importing pages.", "/projects/new", "New project") }}
+        {% else %}
+        <form method="post" action="/pages/import" enctype="multipart/form-data" class="row g-2">
+          {{ ui.csrf_field() }}
+          <div class="col-12">
+            <label class="form-label" for="import_project">Project</label>
+            <select class="form-select form-select-sm" id="import_project" name="project_id" required>
+              {% for project in projects %}
+              <option value="{{ project.id }}" {{ 'selected' if active_project and active_project.id == project.id }}>{{ project.name }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="col-12">
+            <label class="form-label" for="upload">XLSX or CSV</label>
+            <input class="form-control form-control-sm" type="file" id="upload" name="upload" accept=".xlsx,.csv" required>
+            <div class="hint">Page Name, URL, Primary Keywords. Existing pages are detected automatically.</div>
+          </div>
+          <div class="col-12">
+            <button class="btn btn-sm btn-brand" type="submit">Preview import</button>
+          </div>
+        </form>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-7">
+    <div class="card h-100">
+      <div class="card-header">Import rules</div>
+      <div class="card-body">
+        <ul class="mb-0 ps-3">
+          <li class="mb-2">Re-importing an old sheet is safe: pages already in the project are skipped.</li>
+          <li class="mb-2">Duplicates inside the same sheet are reported and skipped.</li>
+          <li class="mb-2">Nothing is written until you confirm the import preview.</li>
+          <li>After import, select pages and create one draft submission for a publisher.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>
+
+{% if is_admin and page_imports %}
+<div class="card mb-3">
+  <div class="card-header d-flex justify-content-between align-items-center">
+    <span>Recent page imports</span>
+    <a class="btn btn-xs btn-outline-brand" href="/imports?kind=pages">View all</a>
+  </div>
+  <div class="table-wrap">
+    <table class="table table-sm mb-0">
+      <thead><tr><th>File</th><th>Project</th><th class="text-end">Imported</th><th>Status</th><th>When</th><th class="text-end"></th></tr></thead>
+      <tbody>
+        {% for batch in page_imports %}
+        <tr>
+          <td class="url-cell"><a class="url" href="/imports/{{ batch.id }}">{{ batch.file_name|truncate_url(52) }}</a></td>
+          <td>{{ batch.project.name if batch.project else "—" }}</td>
+          <td class="text-end">{{ batch.imported_rows }}</td>
+          <td>
+            {% if batch.status == 'completed' %}<span class="badge badge-success">Completed</span>
+            {% elif batch.status == 'undone' %}<span class="badge badge-neutral">Undone</span>
+            {% else %}<span class="badge badge-attention">{{ batch.status|replace('_', ' ') }}</span>{% endif %}
+          </td>
+          <td class="hint nowrap">{{ batch.created_at|dt }}</td>
+          <td class="text-end nowrap">
+            <a class="btn btn-xs btn-outline-brand" href="/imports/{{ batch.id }}">View</a>
+            {% if batch.status == 'completed' %}
+            <form method="post" action="/pages/imports/{{ batch.id }}/undo" class="d-inline" data-confirm="Undo this page import and move the pages it created to Trash?">
+              {{ ui.csrf_field() }}
+              <button class="btn btn-xs btn-outline-danger" type="submit">Undo</button>
+            </form>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+
+{% if active_project %}
+<form class="filter-bar" method="get" action="/pages" data-filter-form>
+  <div class="date-filter">
+    <div>
+      <label class="form-label" for="q">Search pages</label>
+      <input class="form-control form-control-sm" type="search" id="q" name="q" value="{{ q }}" placeholder="URL, label, keyword, note or project">
+    </div>
+    <div>
+      <label class="form-label" for="keyword">Keyword</label>
+      <input class="form-control form-control-sm" id="keyword" name="keyword" value="{{ keyword }}" placeholder="primary keyword">
+    </div>
+    <div>
+      <label class="form-label" for="per_page">Per page</label>
+      <select class="form-select form-select-sm" id="per_page" name="per_page">
+        {% for n in [100, 200, 500, 1000] %}<option value="{{ n }}" {{ 'selected' if page.per_page == n }}>{{ n }}</option>{% endfor %}
+        <option value="all" {{ 'selected' if page.per_page >= 100000 }}>All</option>
+      </select>
+    </div>
+  </div>
+</form>
+{% endif %}
+
+<!-- filter:fragment:start -->
+<div data-filter-results aria-live="polite">
+{% if not active_project %}
+<div class="card mb-3">
+  <div class="card-body empty">
+    <div class="empty-icon">▥</div>
+    <div class="fw-semibold text-dark mb-1">Select a project to view pages</div>
+    <div class="mb-3">Website pages belong to a project. Pick one below or use the project scope in the sidebar.</div>
+    <div class="d-flex gap-2 flex-wrap justify-content-center">
+      {% for project in projects %}
+      <a class="btn btn-sm btn-outline-brand" href="/pages?project_id={{ project.id }}">{{ project.name }}</a>
+      {% else %}
+      <a class="btn btn-sm btn-brand" href="/projects/new">Create a project</a>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+{% else %}
+<div class="page-toolbar">
+  <div class="hint"><strong data-result-count>{{ page.total }}</strong> page(s) · {{ active_project.name }}</div>
+  {% if is_admin %}
+  <div class="d-flex gap-2 flex-wrap">
+    {% for project in projects %}<span class="domain-chip">{{ project.name }}: {{ project_counts.get(project.id, 0) }}</span>{% endfor %}
+  </div>
+  {% endif %}
+</div>
+
+{% if is_admin and projects %}
+<form method="post" action="/pages/submission/preview" data-bulk-form data-select-all-url="/pages/ids" data-total-matching="{{ page.total }}">
+  {{ ui.csrf_field() }}
+  <div class="bulk-bar">
+    <div>
+      <div><span class="count" data-bulk-count>0</span> page(s) selected</div>
+      <div class="bulk-counts"><span data-bulk-page-count>0</span> on this page · <span data-result-count>{{ page.total }}</span> matching</div>
+    </div>
+    <div class="select-all-row">
+      <button class="select-all-link" type="button" data-select-all-matching>Select all {{ page.total }} matching result{{ '' if page.total == 1 else 's' }}</button>
+    </div>
+    <div>
+      <label class="form-label mb-0" for="bulk_project">Project</label>
+      <select class="form-select form-select-sm" id="bulk_project" name="project_id" required>
+        {% for project in projects %}
+        <option value="{{ project.id }}" {{ 'selected' if active_project and active_project.id == project.id }}>{{ project.name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div>
+      <label class="form-label mb-0" for="publisher_id">Publisher</label>
+      <select class="form-select form-select-sm" id="publisher_id" name="publisher_id" required>
+        {% for publisher in publishers %}
+        <option value="{{ publisher.id }}">{{ publisher.display_name or publisher.username }}</option>
+        {% else %}
+        <option value="">No publisher accounts</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div>
+      <label class="form-label mb-0" for="period_label">Period</label>
+      <input class="form-control form-control-sm" id="period_label" name="period_label" placeholder="2026-10">
+    </div>
+    <div>
+      <label class="form-label mb-0" for="due_at">Deadline</label>
+      <input class="form-control form-control-sm" type="datetime-local" id="due_at" name="due_at">
+    </div>
+    <div>
+      <label class="form-label mb-0" for="placements_per_target">Per target</label>
+      <input class="form-control form-control-sm" type="number" min="0" max="100" id="placements_per_target" name="placements_per_target" value="1" style="width:90px">
+    </div>
+    <div class="d-flex gap-2">
+      <button class="btn btn-sm btn-brand" type="submit">Preview draft</button>
+      <button class="btn btn-sm btn-outline-brand" type="submit" formaction="/pages/recrawl">Recrawl selected</button>
+      <button class="btn btn-sm btn-outline-brand" type="submit" formaction="/pages/export.xlsx">Export selected</button>
+      <button class="btn btn-sm btn-outline-danger" type="submit" formaction="/pages/delete" data-confirm="Move the selected pages to Trash? Planned links move with them; verified, submitted or paid backlinks keep their stored URL and history.">Delete selected</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="table-wrap">
+      <table class="table table-hover mb-0">
+        <thead>
+          <tr>
+            <th class="checkbox-cell"><input class="form-check-input" type="checkbox" name="select_all" aria-label="Select all"></th>
+            <th class="th-sortable {% if sort == 'label' %}sort-{{ order }}{% endif %}" aria-sort="{% if sort == 'label' %}{{ 'ascending' if order == 'asc' else 'descending' }}{% else %}none{% endif %}"><a href="?sort=label&order={% if sort == 'label' and order == 'asc' %}desc{% else %}asc{% endif %}&{{ base_qs }}" class="text-decoration-none text-reset">Page Name<span class="sort-indicator"></span></a></th>
+            <th class="th-sortable {% if sort == 'url' %}sort-{{ order }}{% endif %}" aria-sort="{% if sort == 'url' %}{{ 'ascending' if order == 'asc' else 'descending' }}{% else %}none{% endif %}"><a href="?sort=url&order={% if sort == 'url' and order == 'asc' %}desc{% else %}asc{% endif %}&{{ base_qs }}" class="text-decoration-none text-reset">URL<span class="sort-indicator"></span></a></th>
+            <th class="th-sortable {% if sort == 'keyword' %}sort-{{ order }}{% endif %}" aria-sort="{% if sort == 'keyword' %}{{ 'ascending' if order == 'asc' else 'descending' }}{% else %}none{% endif %}"><a href="?sort=keyword&order={% if sort == 'keyword' and order == 'asc' %}desc{% else %}asc{% endif %}&{{ base_qs }}" class="text-decoration-none text-reset">Primary Keywords<span class="sort-indicator"></span></a></th>
+            <th class="text-end">Links</th>
+            <th class="th-sortable {% if sort == 'created' %}sort-{{ order }}{% endif %}" aria-sort="{% if sort == 'created' %}{{ 'ascending' if order == 'asc' else 'descending' }}{% else %}none{% endif %}"><a href="?sort=created&order={% if sort == 'created' and order == 'asc' %}desc{% else %}asc{% endif %}&{{ base_qs }}" class="text-decoration-none text-reset">Added<span class="sort-indicator"></span></a></th>
+            <th class="text-end"></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for page_item in page.items %}
+          <tr class="editable" data-inline-row data-project-id="{{ page_item.project_id }}" data-target-id="{{ page_item.id }}" data-inline-url="/projects/{{ page_item.project_id }}/targets/{{ page_item.id }}/inline" data-inline-fields="url,page_label,primary_keyword" data-inline-next="{{ return_to }}">
+            <td class="checkbox-cell"><input class="form-check-input" type="checkbox" name="page_ids" value="{{ page_item.id }}" aria-label="Select {{ page_item.url }}"></td>
+            <td data-inline-field="page_label">{{ page_item.page_label or "—" }}</td>
+            <td class="url-cell" data-inline-field="url"><span class="url" data-value="{{ page_item.url }}">{{ page_item.url|truncate_url(64) }}</span></td>
+            <td data-inline-field="primary_keyword">{{ page_item.primary_keyword or "—" }}</td>
+            <td class="text-end">{{ page_item.placements|length }}</td>
+            <td class="hint nowrap">{{ page_item.created_at|date }}</td>
+            <td class="text-end nowrap">
+              <a class="btn btn-xs btn-outline-brand" href="/projects/{{ page_item.project_id }}/targets/{{ page_item.id }}/edit?next={{ return_to|urlencode }}">Edit</a>
+              <a class="btn btn-xs btn-outline-secondary" href="/projects/{{ page_item.project_id }}">Open</a>
+            </td>
+          </tr>
+          {% else %}
+          <tr><td colspan="7">{{ ui.empty_state("No website pages", "Import a page sheet to build the inventory.", "/pages", "Refresh") }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+  {{ ui.pagination(page) }}
+</form>
+{% else %}
+<div class="card">
+  <div class="table-wrap">
+    <table class="table table-hover mb-0">
+      <thead><tr><th>Page Name</th><th>URL</th><th>Primary Keywords</th><th class="text-end">Links</th><th>Added</th></tr></thead>
+      <tbody>
+        {% for page_item in page.items %}
+        <tr>
+          <td>{{ page_item.page_label or "—" }}</td>
+          <td class="url-cell"><span class="url">{{ page_item.url|truncate_url(64) }}</span></td>
+          <td>{{ page_item.primary_keyword or "—" }}</td>
+          <td class="text-end">{{ page_item.placements|length }}</td>
+          <td class="hint nowrap">{{ page_item.created_at|date }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="5">{{ ui.empty_state("No website pages", "No pages are in scope yet.") }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{{ ui.pagination(page) }}
+{% endif %}
+{% endif %}
+</div>
+<!-- filter:fragment:end -->
+{% endblock %}

@@ -1,0 +1,230 @@
+{% extends "base.html" %}
+{% import "macros.html" as ui with context %}
+{% block header_actions %}
+<form method="post" action="/placements/{{ placement.id }}/verify" class="m-0">
+  {{ ui.csrf_field() }}
+  <input type="hidden" name="anchor_mode" value="strict">
+  <button class="btn btn-sm btn-brand" type="submit">Verify now</button>
+</form>
+<form method="post" action="/placements/{{ placement.id }}/delete" class="m-0" data-confirm="Delete this placement and its verification history?">
+  {{ ui.csrf_field() }}
+  <button class="btn btn-sm btn-outline-danger" type="submit">Delete</button>
+</form>
+{% endblock %}
+
+{% block content %}
+<div class="row g-3">
+  <div class="col-lg-7">
+    <div class="card mb-3">
+      <div class="card-header">
+        Placement #{{ placement.id }}
+        {{ ui.status_badge(placement.verification_status) }}
+      </div>
+      <div class="card-body">
+        <dl class="kv">
+          <dt>Project</dt><dd><a href="/projects/{{ project.id }}">{{ project.name }}</a></dd>
+          <dt>Target URL</dt><dd><a href="{{ placement.target_url }}" target="_blank" rel="noopener noreferrer">{{ placement.target_url }}</a></dd>
+          <dt>Expected destination</dt><dd>{{ placement.expected_destination_url or "—" }}</dd>
+          <dt>Source URL</dt><dd>{% if placement.source_page_url %}<a href="{{ placement.source_page_url }}" target="_blank" rel="noopener noreferrer">{{ placement.source_page_url }}</a>{% else %}<span class="badge badge-pending">Needs Source URL</span>{% endif %}</dd>
+          <dt>Source final URL</dt><dd>{{ placement.source_final_url or "—" }}</dd>
+          <dt>Expected anchor</dt><dd>{{ placement.expected_anchor_text or "—" }}</dd>
+          <dt>Actual anchor</dt><dd>{{ placement.actual_anchor_text or "—" }}</dd>
+          <dt>Actual destination</dt><dd>{{ placement.actual_destination_url or "—" }}</dd>
+          <dt>Rel attribute</dt><dd>{{ placement.link_attribute or "—" }}</dd>
+          <dt>Match method</dt><dd>{{ placement.match_method or "—" }}</dd>
+          <dt>Source HTTP</dt><dd>{{ placement.source_http_status if placement.source_http_status is not none else "No response" }}</dd>
+          <dt>Target HTTP</dt><dd>{{ placement.target_http_status if placement.target_http_status is not none else "Not checked" }}</dd>
+          <dt>Last checked</dt><dd>{{ placement.last_checked_at|dt if placement.last_checked_at else "Never" }}</dd>
+          <dt>First verified</dt><dd>{{ placement.first_verified_at|dt if placement.first_verified_at else "—" }}</dd>
+          <dt>Last verified</dt><dd>{{ placement.last_verified_at|dt if placement.last_verified_at else "—" }}</dd>
+          <dt>Previous status</dt><dd>{{ placement.previous_verification_status or "—" }}</dd>
+          <dt>Change</dt><dd>{{ (placement.change_type or "—")|replace("_", " ") }}</dd>
+        </dl>
+        {% if placement.error_details %}
+        <div class="alert alert-warning mt-3 mb-0 py-2">{{ placement.error_details }}</div>
+        {% endif %}
+        {% if placement.evidence_html %}
+        <details class="evidence mt-3" open>
+          <summary class="hint">HTML evidence (the actual anchor element)</summary>
+          <pre>{{ placement.evidence_html }}</pre>
+        </details>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">Check history</div>
+      <div class="table-wrap">
+        <table class="table mb-0">
+          <thead><tr><th>Checked</th><th>Status</th><th>Change</th><th>Anchor found</th><th>Source HTTP</th><th>Target HTTP</th></tr></thead>
+          <tbody>
+            {% for item in history %}
+            <tr>
+              <td class="nowrap hint">{{ item.checked_at|dt }}</td>
+              <td>{{ ui.status_badge(item.status) }}</td>
+              <td class="hint">{{ (item.change_type or "—")|replace("_", " ") }}</td>
+              <td>{{ item.actual_anchor|truncate_url(26) if item.actual_anchor else "—" }}</td>
+              <td>{{ item.source_http_status if item.source_http_status is not none else "—" }}</td>
+              <td>{{ item.target_http_status if item.target_http_status is not none else "—" }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="6" class="hint">No verification history. Click “Verify now” to check this placement.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-5">
+    <div class="card">
+      <div class="card-header">Edit placement</div>
+      <div class="card-body">
+        <form method="post" action="/placements/{{ placement.id }}/edit" data-once>
+          {{ ui.csrf_field() }}
+          <div class="mb-2">
+            <label class="form-label" for="target_url">Target URL</label>
+            <input class="form-control" id="target_url" name="target_url" value="{{ placement.target_url }}">
+          </div>
+          <div class="mb-2">
+            <label class="form-label" for="source_page_url">Source page URL</label>
+            <input class="form-control" id="source_page_url" name="source_page_url" value="{{ placement.source_page_url or '' }}" placeholder="https://publisher.example/article">
+            <div class="help-block">Clearing this marks the placement “Needs Source URL”. It is never counted as a missing link.</div>
+          </div>
+          <div class="mb-2">
+            <label class="form-label" for="expected_destination_url">Expected destination URL</label>
+            <input class="form-control" id="expected_destination_url" name="expected_destination_url" value="{{ placement.expected_destination_url or placement.target_url }}">
+            <div class="help-block">Query strings are preserved and compared exactly.</div>
+          </div>
+          <div class="mb-2">
+            <label class="form-label" for="expected_anchor_text">Expected anchor text</label>
+            <input class="form-control" id="expected_anchor_text" name="expected_anchor_text" value="{{ placement.expected_anchor_text or '' }}">
+          </div>
+          <div class="mb-2">
+            <label class="form-label" for="notes">Notes</label>
+            <textarea class="form-control" id="notes" name="notes" rows="3">{{ placement.notes or '' }}</textarea>
+          </div>
+          <div class="form-check mb-3">
+            <input class="form-check-input" type="checkbox" id="is_active" name="is_active" {{ 'checked' if placement.is_active }}>
+            <label class="form-check-label" for="is_active">Active (included in scans)</label>
+          </div>
+          <button class="btn btn-brand w-100" type="submit">Save placement</button>
+        </form>
+      </div>
+    </div>
+
+    {% if target %}
+    <div class="card mt-3">
+      <div class="card-header">Linked target page</div>
+      <div class="card-body">
+        <dl class="kv">
+          <dt>Page name</dt><dd>{{ target.page_label or "—" }}</dd>
+          <dt>Keyword</dt><dd>{{ target.primary_keyword or "—" }}</dd>
+          <dt>Duplicate row</dt><dd>{{ "Yes" if target.is_duplicate else "No" }}</dd>
+          <dt>Import source</dt><dd>{{ target.source_sheet or "—" }}{% if target.source_row %} row {{ target.source_row }}{% endif %}</dd>
+        </dl>
+      </div>
+    </div>
+    {% endif %}
+
+    <div class="card mt-3">
+      <div class="card-header d-flex justify-content-between align-items-center gap-2">
+        <span>Link impact</span>
+        {% if gates %}
+        <span class="badge badge-{{ 'found' if gates.verdict == 'keep' else ('missing' if gates.verdict == 'kill' else 'pending') }}">{{ gates.verdict|replace("_", " ")|title }}</span>
+        {% else %}
+        <span class="badge badge-pending">Not scored</span>
+        {% endif %}
+      </div>
+      <div class="card-body">
+        {% if gates %}
+        <dl class="kv mb-3">
+          <dt>Gate 1 · Indexed</dt><dd>{{ gates.gate1|title }}</dd>
+          <dt>Gate 2 · GSC Links</dt><dd>{{ gates.gate2|title }}</dd>
+          <dt>Gate 3 · Target movement</dt><dd>{{ gates.gate3|title }}</dd>
+          <dt>Payout</dt><dd>{% if impact.payout_blocked %}<span class="badge badge-missing">Blocked</span>{% else %}<span class="badge badge-found">Eligible</span>{% endif %}</dd>
+          {% if impact.blocked_reason %}<dt>Blocked reason</dt><dd>{{ impact.blocked_reason }}</dd>{% endif %}
+          {% if impact.indexed_note %}<dt>Index note</dt><dd class="hint">{{ impact.indexed_note }}</dd>{% endif %}
+        </dl>
+        {% endif %}
+        <form method="post" action="/scorecard/placements/{{ placement.id }}">
+          {{ ui.csrf_field() }}
+          <div class="row g-2">
+            <div class="col-6">
+              <label class="form-label" for="anchor_type">Anchor type</label>
+              <select class="form-select" id="anchor_type" name="anchor_type">
+                {% for value in anchor_types %}
+                <option value="{{ value }}" {{ 'selected' if value == anchor_type_default }}>{{ anchor_labels[value] }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="col-6">
+              <label class="form-label" for="indexed_status">Indexed</label>
+              <select class="form-select" id="indexed_status" name="indexed_status">
+                {% for value in index_statuses %}
+                <option value="{{ value }}" {{ 'selected' if impact and value == impact.indexed_status }}>{{ index_labels[value] }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="col-6">
+              <label class="form-label" for="gsc_links_status">GSC Links</label>
+              <select class="form-select" id="gsc_links_status" name="gsc_links_status">
+                {% for value in gsc_statuses %}
+                <option value="{{ value }}" {{ 'selected' if impact and value == impact.gsc_links_status }}>{{ gsc_labels[value] }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="col-6">
+              <label class="form-label" for="cost">Link cost</label>
+              <input class="form-control" id="cost" name="cost" type="number" step="0.01" min="0" value="{{ impact.cost if impact and impact.cost is not none else '' }}">
+            </div>
+          </div>
+
+          <div class="table-wrap mt-3">
+            <table class="table table-sm align-middle mb-0">
+              <thead><tr><th>Target metrics</th><th>Impressions</th><th>Avg. position</th><th>Sessions</th><th>Date</th></tr></thead>
+              <tbody>
+                <tr>
+                  <th class="hint fw-normal">Before</th>
+                  <td><input class="form-control form-control-sm" name="baseline_impressions" type="number" min="0" value="{{ impact.baseline_impressions if impact and impact.baseline_impressions is not none else '' }}"></td>
+                  <td><input class="form-control form-control-sm" name="baseline_position" type="number" step="0.1" min="0" value="{{ impact.baseline_position if impact and impact.baseline_position is not none else '' }}"></td>
+                  <td><input class="form-control form-control-sm" name="baseline_sessions" type="number" min="0" value="{{ impact.baseline_sessions if impact and impact.baseline_sessions is not none else '' }}"></td>
+                  <td><input class="form-control form-control-sm" name="baseline_at" type="datetime-local" value="{{ impact.baseline_at.strftime('%Y-%m-%dT%H:%M') if impact and impact.baseline_at else '' }}"></td>
+                </tr>
+                <tr>
+                  <th class="hint fw-normal">28 days</th>
+                  <td><input class="form-control form-control-sm" name="check1_impressions" type="number" min="0" value="{{ impact.check1_impressions if impact and impact.check1_impressions is not none else '' }}"></td>
+                  <td><input class="form-control form-control-sm" name="check1_position" type="number" step="0.1" min="0" value="{{ impact.check1_position if impact and impact.check1_position is not none else '' }}"></td>
+                  <td><input class="form-control form-control-sm" name="check1_sessions" type="number" min="0" value="{{ impact.check1_sessions if impact and impact.check1_sessions is not none else '' }}"></td>
+                  <td><input class="form-control form-control-sm" name="check1_at" type="datetime-local" value="{{ impact.check1_at.strftime('%Y-%m-%dT%H:%M') if impact and impact.check1_at else '' }}"></td>
+                </tr>
+                <tr>
+                  <th class="hint fw-normal">90 days</th>
+                  <td><input class="form-control form-control-sm" name="check2_impressions" type="number" min="0" value="{{ impact.check2_impressions if impact and impact.check2_impressions is not none else '' }}"></td>
+                  <td><input class="form-control form-control-sm" name="check2_position" type="number" step="0.1" min="0" value="{{ impact.check2_position if impact and impact.check2_position is not none else '' }}"></td>
+                  <td><input class="form-control form-control-sm" name="check2_sessions" type="number" min="0" value="{{ impact.check2_sessions if impact and impact.check2_sessions is not none else '' }}"></td>
+                  <td><input class="form-control form-control-sm" name="check2_at" type="datetime-local" value="{{ impact.check2_at.strftime('%Y-%m-%dT%H:%M') if impact and impact.check2_at else '' }}"></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="form-check mt-3">
+            <input class="form-check-input" type="checkbox" id="payout_blocked" name="payout_blocked" {{ 'checked' if impact and impact.payout_blocked }}>
+            <label class="form-check-label" for="payout_blocked">Block payout for this link</label>
+          </div>
+          <div class="mb-2">
+            <label class="form-label" for="blocked_reason">Blocked reason</label>
+            <input class="form-control" id="blocked_reason" name="blocked_reason" value="{{ impact.blocked_reason if impact and impact.blocked_reason else '' }}" placeholder="Why this link should not be paid">
+          </div>
+          <div class="mb-2">
+            <label class="form-label" for="impact_notes">Scorecard notes</label>
+            <textarea class="form-control" id="impact_notes" name="notes" rows="2">{{ impact.notes if impact and impact.notes else '' }}</textarea>
+          </div>
+          <button class="btn btn-outline-brand w-100" type="submit">Save link impact</button>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

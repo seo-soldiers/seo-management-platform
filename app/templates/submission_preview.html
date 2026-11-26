@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+{% import "macros.html" as ui with context %}
+{% block header_actions %}
+<form method="post" action="/submissions/new/cancel" class="d-inline" data-no-loading>
+  {{ ui.csrf_field() }}
+  <button class="btn btn-sm btn-outline-secondary" type="submit">Discard upload</button>
+</form>
+<form method="post" action="/submissions/new/confirm" class="d-inline">
+  {{ ui.csrf_field() }}
+  <button class="btn btn-sm btn-brand" type="submit">Confirm and check links</button>
+</form>
+{% endblock %}
+
+{% block content %}
+<div class="alert alert-info">
+  <strong>Nothing has been saved yet.</strong> Review the parsed rows below. Confirming creates the submission and starts live verification. Only rows without a problem will be payable if they verify.
+</div>
+
+<div class="stat-grid">
+  <div class="stat">
+    <div class="label">Project</div>
+    <div class="value fs-4">{{ preview.project_name }}</div>
+    <div class="meta">{{ preview.file_name }} · {{ preview.period_label }}</div>
+  </div>
+  <div class="stat is-success">
+    <div class="label">Payable estimate</div>
+    <div class="value">{{ preview.estimated_amount|money }}</div>
+    <div class="meta">{{ preview.totals.payable }} row(s) × {{ preview.rate|money }}</div>
+  </div>
+  <div class="stat is-warning">
+    <div class="label">Problems</div>
+    <div class="value">{{ preview.totals.errors }}</div>
+    <div class="meta">{{ preview.totals.duplicates }} duplicate · {{ preview.totals.target_mismatch }} target mismatch</div>
+  </div>
+  <div class="stat is-info">
+    <div class="label">Reach</div>
+    <div class="value">{{ preview.metrics.referring_domains }}</div>
+    <div class="meta">{{ preview.metrics.source_pages }} source pages · {{ preview.totals.rows }} rows</div>
+  </div>
+</div>
+
+{% if preview.errors %}
+<div class="card mb-3">
+  <div class="card-header">Rows rejected while reading</div>
+  <div class="card-body">
+    <ul class="mb-0">
+      {% for error in preview.errors %}
+      <li class="hint">Row {{ error.row }}: {{ error.message }}</li>
+      {% endfor %}
+    </ul>
+  </div>
+</div>
+{% endif %}
+
+<div class="card">
+  <div class="card-header">
+    <span>Parsed rows</span>
+    <span class="hint">Showing {{ preview.shown_rows }} of {{ preview.row_count }}</span>
+  </div>
+  <div class="table-wrap preview-table">
+    <table class="table table-sm mb-0">
+      <thead>
+        <tr><th>Row</th><th>Target URL</th><th>Keyword</th><th>Source URL</th><th>Referring domain</th><th>Anchor</th><th>Status</th></tr>
+      </thead>
+      <tbody>
+        {% for row in preview.rows %}
+        <tr class="{{ 'muted-row' if row.problem }}">
+          <td>{{ row.row }}</td>
+          <td class="url-cell"><span class="url">{{ row.target_url }}</span></td>
+          <td>{{ row.keyword }}</td>
+          <td class="url-cell"><span class="url">{{ row.source_url }}</span></td>
+          <td>{{ row.source_domain or "—" }}</td>
+          <td>{{ row.anchor_text or "—" }}</td>
+          <td>
+            {% if row.duplicate %}<span class="badge badge-attention">Duplicate</span>
+            {% elif row.problem %}<span class="badge badge-problem">{{ row.problem }}</span>
+            {% else %}<span class="badge badge-success">Ready</span>{% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="7">{{ ui.empty_state("No usable rows", "The sheet did not contain any rows that could be checked.") }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="card-footer">
+    Anchor mode: contains keyword{% if is_admin %} · {{ preview.placements_per_target or "not set" }} placement(s) per target{% endif %}
+  </div>
+</div>
+{% endblock %}

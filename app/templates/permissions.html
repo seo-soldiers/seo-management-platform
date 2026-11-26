@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="card mb-3">
+  <div class="card-header">Visibility & permissions</div>
+  <div class="card-body">
+    <p class="hint mb-0">
+      These toggles control which publisher features are visible and available in
+      this workspace. Changes are stored per role and audited. Administrators always
+      keep access to every feature.
+    </p>
+  </div>
+</div>
+
+<div class="card mb-3">
+  <div class="card-header">Publisher toggles</div>
+  <div class="card-body">
+    <form method="post" action="/settings/permissions">
+      {{ ui.csrf_field() }}
+      <input type="hidden" name="action" value="save">
+      {% for key, spec in catalog.items() %}
+      <div class="form-check py-2 border-bottom">
+        <input class="form-check-input" type="checkbox" role="switch" id="perm_{{ key }}" name="{{ key }}" value="true" {% if permissions.get(key, spec.default) %}checked{% endif %}>
+        <label class="form-check-label fw-semibold" for="perm_{{ key }}">{{ spec.label }}</label>
+        <div class="hint">{{ spec.description }}</div>
+      </div>
+      {% endfor %}
+      <div class="mt-3">
+        <button class="btn btn-sm btn-brand" type="submit">Save permissions</button>
+      </div>
+    </form>
+    <form method="post" action="/settings/permissions" class="d-inline">
+      {{ ui.csrf_field() }}
+      <input type="hidden" name="action" value="reset">
+      <button class="btn btn-sm btn-outline-secondary" type="submit">Reset to defaults</button>
+    </form>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,121 @@
+{% extends "base.html" %}
+{% import "macros.html" as ui with context %}
+{% block header_actions %}
+<a class="btn btn-sm btn-outline-secondary" href="/projects/{{ project.id }}">Project overview</a>
+<a class="btn btn-sm btn-outline-secondary" href="/projects/{{ project.id }}/edit#project-pages">Manage pages</a>
+<a class="btn btn-sm btn-outline-secondary" href="/pages?project_id={{ project.id }}">Full page inventory</a>
+{% endblock %}
+
+{% block content %}
+<div class="page-toolbar">
+  <div class="hint">
+    Editing a page updates its project entry and every planned backlink that points to it.
+    Verified, submitted or paid links lock the URL until they are resolved.
+  </div>
+  <a class="btn btn-sm btn-outline-brand" href="/coverage?project_id={{ project.id }}&q={{ target.url }}">View coverage</a>
+</div>
+
+<div class="row g-3">
+  <div class="col-lg-7">
+    <div class="card">
+      <div class="card-header">
+        <span>Edit website page</span>
+        {% if target.is_duplicate %}<span class="badge badge-attention">Duplicate URL</span>{% endif %}
+      </div>
+      <div class="card-body">
+        <form method="post" action="/projects/{{ project.id }}/targets/{{ target.id }}/edit" class="row g-3">
+          {{ ui.csrf_field() }}
+          <input type="hidden" name="next" value="{{ return_to }}">
+          <div class="col-md-6">
+            <label class="form-label" for="page_label">Page Name</label>
+            <input class="form-control" id="page_label" name="page_label" value="{{ target.page_label or '' }}">
+          </div>
+          <div class="col-md-6">
+            <label class="form-label" for="primary_keyword">Primary Keywords</label>
+            <input class="form-control" id="primary_keyword" name="primary_keyword" value="{{ target.primary_keyword or '' }}">
+            <div class="hint">New submissions use this anchor keyword.</div>
+          </div>
+          <div class="col-12">
+            <label class="form-label" for="url">URL</label>
+            <input class="form-control" id="url" name="url" value="{{ target.url }}" required>
+            <div class="hint">Changing the URL also updates planned backlinks. It is blocked when verified, submitted or paid links exist.</div>
+          </div>
+          <div class="col-12">
+            <label class="form-label" for="notes">Notes</label>
+            <textarea class="form-control" id="notes" name="notes" rows="4">{{ target.notes or '' }}</textarea>
+          </div>
+          <div class="col-12 d-flex gap-2">
+            <button class="btn btn-brand" type="submit">Save page</button>
+            <a class="btn btn-outline-secondary" href="{{ return_to }}">Cancel</a>
+            <a class="btn btn-outline-secondary" href="{{ return_to }}">Back</a>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-5">
+    <div class="card mb-3">
+      <div class="card-header d-flex justify-content-between align-items-center">
+        <span>Linked backlinks</span>
+        <span class="hint">{{ placements|length }} active</span>
+      </div>
+      <div class="table-wrap">
+        <table class="table table-sm mb-0">
+          <thead><tr><th>Source page</th><th>Status</th><th class="text-end"></th></tr></thead>
+          <tbody>
+            {% for item in placements %}
+            <tr>
+              <td class="url-cell">
+                {% if item.source_page_url %}
+                <span class="url">{{ item.source_page_url|truncate_url(52) }}</span>
+                {% else %}
+                <span class="badge badge-attention">Needs Source URL</span>
+                {% endif %}
+                <span class="meta">{{ item.keyword or "No anchor keyword" }}</span>
+              </td>
+              <td>
+                <span class="badge {{ item.review_status|badge_class }}">{{ item.review_status|replace('_', ' ')|title }}</span>
+                <div class="hint">{{ item.verification_status|replace('_', ' ')|title }}</div>
+              </td>
+              <td class="text-end">
+                <form method="post" action="/projects/{{ project.id }}/placements/{{ item.id }}/delete" data-confirm="Move this backlink to Trash?">
+                  {{ ui.csrf_field() }}
+                  <button class="btn btn-xs btn-outline-danger" type="submit">Delete</button>
+                </form>
+              </td>
+            </tr>
+            {% else %}
+            <tr><td colspan="3" class="hint">No active backlinks point to this page yet.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card mb-3">
+      <div class="card-header">Page record</div>
+      <div class="card-body">
+        <div class="d-flex justify-content-between"><span class="hint">Project</span><a href="/projects/{{ project.id }}">{{ project.name }}</a></div>
+        <div class="d-flex justify-content-between"><span class="hint">Imported from</span>
+          <span>{% if target.import_batch_id %}<a href="/imports/{{ target.import_batch_id }}">Import #{{ target.import_batch_id }}</a>{% else %}Manual entry{% endif %}</span>
+        </div>
+        <div class="d-flex justify-content-between"><span class="hint">Approved links</span><span>{{ approved_links }}</span></div>
+        <div class="d-flex justify-content-between"><span class="hint">Added</span><span>{{ target.created_at|date }}</span></div>
+      </div>
+    </div>
+
+    <div class="card border-danger-subtle">
+      <div class="card-header text-danger">Danger zone</div>
+      <div class="card-body">
+        <p class="hint">Deleting this page moves it to Trash. Planned links move with it; verified, submitted or paid backlinks keep their stored URL and history.</p>
+        <form method="post" action="/projects/{{ project.id }}/targets/{{ target.id }}/delete" data-confirm="Move this page to Trash? Planned links move with it; verified, submitted or paid backlinks keep their stored URL and history.">
+          {{ ui.csrf_field() }}
+          <input type="hidden" name="from_edit" value="1">
+          <button class="btn btn-sm btn-outline-danger w-100" type="submit">Delete page</button>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,168 @@
+{% extends "base.html" %}
+{% import "macros.html" as ui with context %}
+{% block content %}
+<form class="filter-bar" method="get" action="/rechecks" data-filter-form>
+  <div class="date-filter">
+    <div>
+      <label class="form-label" for="q">Search</label>
+      <input class="form-control form-control-sm" type="search" id="q" name="q" value="{{ q }}" placeholder="Project, URL, anchor, note or status">
+    </div>
+    <div>
+      <label class="form-label" for="status">Status</label>
+      <select class="form-select form-select-sm" id="status" name="status">
+        <option value="">All statuses</option>
+        {% for key, label in status_labels.items() %}
+        <option value="{{ key }}" {{ 'selected' if status == key }}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div>
+      <label class="form-label" for="issue_type">Change</label>
+      <select class="form-select form-select-sm" id="issue_type" name="issue_type">
+        <option value="">All changes</option>
+        {% for key, label in type_labels.items() %}
+        <option value="{{ key }}" {{ 'selected' if issue_type == key }}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div>
+      <label class="form-label" for="range">Detected</label>
+      <select class="form-select form-select-sm" id="range" name="range" data-date-preset>
+        <option value="" {{ 'selected' if not preset }}>All time</option>
+        <option value="7d" {{ 'selected' if preset == '7d' }}>Last 7 days</option>
+        <option value="30d" {{ 'selected' if preset == '30d' }}>Last 30 days</option>
+        <option value="90d" {{ 'selected' if preset == '90d' }}>Last 90 days</option>
+        <option value="month" {{ 'selected' if preset == 'month' }}>This month</option>
+        <option value="custom" {{ 'selected' if preset == 'custom' }}>Custom range</option>
+      </select>
+    </div>
+    <div data-custom-date>
+      <label class="form-label" for="start_date">From</label>
+      <input class="form-control form-control-sm" type="date" id="start_date" name="start_date" value="{{ start_date }}">
+    </div>
+    <div data-custom-date>
+      <label class="form-label" for="end_date">To</label>
+      <input class="form-control form-control-sm" type="date" id="end_date" name="end_date" value="{{ end_date }}">
+    </div>
+  </div>
+</form>
+
+<div class="stat-grid">
+  <div class="stat is-warning"><div class="label">Needs review</div><div class="value">{{ counts.open }}</div><div class="meta">New changes from recrawls</div></div>
+  <div class="stat is-info"><div class="label">Sent to publisher</div><div class="value">{{ counts.sent }}</div><div class="meta">Waiting for a replacement</div></div>
+  <div class="stat"><div class="label">Replacements</div><div class="value">{{ counts.replacement }}</div><div class="meta">Being checked</div></div>
+  <div class="stat is-success"><div class="label">Deducted</div><div class="value">{{ counts.deducted }}</div><div class="meta">Applied to the next payout</div></div>
+  <div class="stat"><div class="label">Waived</div><div class="value">{{ counts.waived }}</div><div class="meta">Closed without deduction</div></div>
+</div>
+
+{% if not is_admin %}
+<div class="alert alert-info">
+  These links changed during a recrawl. Upload a replacement source URL for each one, or add a note for the admin. If no replacement is provided the admin may deduct the link value from your next payment.
+</div>
+{% endif %}
+
+<!-- filter:fragment:start -->
+<div data-filter-results aria-live="polite">
+<div class="page-toolbar">
+  <div class="hint"><strong data-result-count>{{ page.total }}</strong> issue{{ '' if page.total == 1 else 's' }}</div>
+</div>
+<div class="card">
+  <div class="table-wrap">
+    <table class="table mb-0">
+      <thead>
+        <tr>
+          <th>Link</th><th>Project</th><th>Change</th><th>Previous → current</th><th>Detected</th>
+          <th>Status</th><th class="text-end">Value</th>{% if is_admin %}<th style="min-width:340px">Action</th>{% endif %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for issue in page.items %}
+        {% set placement = issue.placement %}
+        <tr>
+          <td class="url-cell">
+            <span class="url">{{ (placement.source_page_url or "No source")|truncate_url(52) }}</span>
+            <div class="meta">→ {{ (placement.target_url or "")|truncate_url(48) }}</div>
+            {% if issue.admin_note %}<div class="hint">Admin: {{ issue.admin_note }}</div>{% endif %}
+            {% if issue.publisher_note %}<div class="hint">Publisher: {{ issue.publisher_note }}</div>{% endif %}
+          </td>
+          <td>{{ issue.project.name if issue.project else "—" }}</td>
+          <td><span class="badge {{ 'badge-problem' if issue.issue_type == 'lost' else 'badge-success' if issue.issue_type == 'gained' else 'badge-attention' }}">{{ type_labels.get(issue.issue_type, issue.issue_type) }}</span></td>
+          <td class="hint">{{ issue.previous_status or "—" }} → {{ issue.current_status or "—" }}</td>
+          <td class="hint nowrap">{{ issue.detected_at|dt("%d %b %Y") }}</td>
+          <td><span class="badge {{ 'badge-attention' if issue.status == 'open' else 'badge-pending' if issue.status in ['sent','replacement'] else 'badge-success' if issue.status in ['deducted','waived','resolved'] else 'badge-neutral' }}">{{ status_labels.get(issue.status, issue.status) }}</span></td>
+          <td class="text-end">{{ issue_amount(issue)|money }}</td>
+          {% if is_admin %}
+          <td>
+            {% if issue.status == 'open' %}
+            <div class="d-flex flex-column gap-1">
+              <form method="post" action="/rechecks/{{ issue.id }}/send" class="d-flex gap-1">
+                {{ ui.csrf_field() }}
+                <input class="form-control form-control-sm" name="message" aria-label="Message to publisher" placeholder="Message to publisher">
+                <button class="btn btn-xs btn-outline-brand" type="submit">Send</button>
+              </form>
+              <form method="post" action="/rechecks/{{ issue.id }}/deduct" class="d-flex gap-1" data-confirm="Queue this deduction for the next payout?">
+                {{ ui.csrf_field() }}
+                <input class="form-control form-control-sm" name="amount" aria-label="Deduction amount" value="{{ '%.2f'|format(issue_amount(issue)) }}" style="max-width:90px">
+                <input class="form-control form-control-sm" name="reason" aria-label="Deduction reason" placeholder="Deduction reason">
+                <button class="btn btn-xs btn-outline-danger" type="submit">Deduct</button>
+              </form>
+              <form method="post" action="/rechecks/{{ issue.id }}/waive" class="d-flex gap-1">
+                {{ ui.csrf_field() }}
+                <input class="form-control form-control-sm" name="reason" placeholder="Waive reason">
+                <button class="btn btn-xs btn-outline-secondary" type="submit">Waive</button>
+              </form>
+            </div>
+            {% elif issue.status in ['sent', 'replacement'] %}
+            <div class="d-flex flex-column gap-1">
+              <form method="post" action="/rechecks/{{ issue.id }}/deduct" class="d-flex gap-1" data-confirm="Queue this deduction for the next payout?">
+                {{ ui.csrf_field() }}
+                <input class="form-control form-control-sm" name="amount" aria-label="Deduction amount" value="{{ '%.2f'|format(issue_amount(issue)) }}" style="max-width:90px">
+                <input class="form-control form-control-sm" name="reason" aria-label="Deduction reason" placeholder="Deduction reason">
+                <button class="btn btn-xs btn-outline-danger" type="submit">Deduct</button>
+              </form>
+              <form method="post" action="/rechecks/{{ issue.id }}/resolve">
+                {{ ui.csrf_field() }}
+                <button class="btn btn-xs btn-outline-brand" type="submit">Mark resolved</button>
+              </form>
+            </div>
+            {% else %}
+            <span class="hint">{{ issue.resolution or issue.status }}</span>
+            {% endif %}
+          </td>
+          {% endif %}
+        </tr>
+        {% if not is_admin and issue.status in ['sent', 'replacement'] %}
+        <tr class="table-light">
+          <td colspan="7">
+            <form method="post" action="/rechecks/{{ issue.id }}/replacement" class="row g-2 align-items-end">
+              {{ ui.csrf_field() }}
+              <div class="col-md-5">
+                <label class="form-label" for="source-{{ issue.id }}">Replacement source URL</label>
+                <input class="form-control form-control-sm" id="source-{{ issue.id }}" name="source_page_url" value="{{ placement.source_page_url or '' }}" required>
+              </div>
+              <div class="col-md-4">
+                <label class="form-label" for="anchor-{{ issue.id }}">Anchor text</label>
+                <input class="form-control form-control-sm" id="anchor-{{ issue.id }}" name="anchor_text" value="{{ placement.expected_anchor_text or placement.keyword or '' }}" required>
+                <div class="hint">Must contain “{{ placement.keyword or '' }}”.</div>
+              </div>
+              <div class="col-md-3"><button class="btn btn-sm btn-brand" type="submit">Submit replacement</button></div>
+            </form>
+            <form method="post" action="/rechecks/{{ issue.id }}/note" class="d-flex gap-2 mt-2">
+              {{ ui.csrf_field() }}
+              <input class="form-control form-control-sm" name="message" placeholder="Add a note for the admin">
+              <button class="btn btn-sm btn-outline-secondary" type="submit">Add note</button>
+            </form>
+          </td>
+        </tr>
+        {% endif %}
+        {% else %}
+        <tr><td colspan="{{ 8 if is_admin else 7 }}">{{ ui.empty_state("No recrawl issues", "Lost or gained links appear here after a recrawl.") }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{{ ui.pagination(page) }}
+</div>
+<!-- filter:fragment:end -->
+{% endblock %}

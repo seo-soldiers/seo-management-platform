@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+{% import "macros.html" as ui with context %}
+{% block content %}
+<div class="filter-bar">
+  <form method="get" action="/reports" data-filter-form>
+    {{ ui.project_select(projects, selected_project_id) }}
+    <div>
+      <label class="form-label" for="q">Search reports</label>
+      <input class="form-control form-control-sm" type="search" id="q" name="q" value="{{ q }}" placeholder="Report name or scan type">
+    </div>
+    <a class="btn btn-sm btn-outline-secondary" href="/reports">Reset</a>
+  </form>
+</div>
+
+<!-- filter:fragment:start -->
+<div data-filter-results aria-live="polite">
+<div class="row g-3 mb-3">
+  {% for key, label, description in report_cards %}
+  <div class="col-md-6 col-xl-4">
+    <div class="report-card">
+      <h3>{{ label }}</h3>
+      <p>{{ description }}</p>
+      <div class="d-flex gap-2 flex-wrap">
+        <a class="btn btn-xs btn-brand" href="/reports/download?report_type={{ key }}&fmt=xlsx{% if selected_project_id %}&project_id={{ selected_project_id }}{% endif %}">XLSX</a>
+        <a class="btn btn-xs btn-outline-brand" href="/reports/download?report_type={{ key }}&fmt=csv{% if selected_project_id %}&project_id={{ selected_project_id }}{% endif %}">CSV</a>
+      </div>
+    </div>
+  </div>
+  {% else %}
+  <div class="col-12">
+    <div class="card"><div class="card-body">{{ ui.empty_state("No matching reports", "Try a different report name, or clear the search to see every export.") }}</div></div>
+  </div>
+  {% endfor %}
+</div>
+
+<div class="card mb-3">
+  <div class="card-header">
+    Latest scan reports
+    <span class="hint">Export a single run with all its results</span>
+  </div>
+  <div class="table-wrap">
+    <table class="table table-hover mb-0">
+      <thead><tr><th>Run</th><th>Type</th><th>Status</th><th class="text-end">Created</th><th class="text-end">Download</th></tr></thead>
+      <tbody>
+        {% for kind, runs in recent_runs.items() %}
+          {% for run in runs %}
+          <tr>
+            <td>
+              {% if kind == 'http' %}
+              <a href="/http-checker/runs/{{ run.id }}">{{ run.label or ('HTTP run #' ~ run.id) }}</a>
+              {% elif kind == 'backlink' %}
+              <a href="/backlink-checker/runs/{{ run.id }}">{{ run.label or ('Backlink run #' ~ run.id) }}</a>
+              {% else %}
+              <a href="/crawler/runs/{{ run.id }}">{{ run.start_url|truncate_url(54) }}</a>
+              {% endif %}
+            </td>
+            <td><span class="badge badge-neutral">{{ kind|upper }}</span></td>
+            <td>{{ ui.run_badge(run.status) }}</td>
+            <td class="text-end nowrap hint">{{ run.created_at|dt }}</td>
+            <td class="text-end nowrap">
+              <a class="btn btn-xs btn-outline-brand" href="/reports/download?report_type=scan-run&fmt=xlsx&run_type={{ kind }}&run_id={{ run.id }}">XLSX</a>
+              <a class="btn btn-xs btn-outline-brand" href="/reports/download?report_type=scan-run&fmt=csv&run_type={{ kind }}&run_id={{ run.id }}">CSV</a>
+               {% if kind == 'http' %}
+               <form method="post" action="/http-checker/runs/{{ run.id }}/delete" class="d-inline" data-confirm="Move this HTTP run to Trash?">
+                 {{ ui.csrf_field() }}
+                 <button class="btn btn-xs btn-outline-danger" type="submit">Delete</button>
+               </form>
+               {% elif kind == 'backlink' %}
+               <form method="post" action="/backlink-checker/runs/{{ run.id }}/delete" class="d-inline" data-confirm="Move this backlink run to Trash?">
+                 {{ ui.csrf_field() }}
+                 <button class="btn btn-xs btn-outline-danger" type="submit">Delete</button>
+               </form>
+               {% elif kind == 'crawl' %}
+               <form method="post" action="/crawler/runs/{{ run.id }}/delete" class="d-inline" data-confirm="Move this crawl to Trash?">
+                 {{ ui.csrf_field() }}
+                 <button class="btn btn-xs btn-outline-danger" type="submit">Delete</button>
+               </form>
+               {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        {% endfor %}
+        {% if not recent_runs.http and not recent_runs.backlink and not recent_runs.crawl %}
+        <tr><td colspan="5">{{ ui.empty_state("No runs yet", "Run a scan to make a per-run report available.") }}</td></tr>
+        {% endif %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-header">About exports</div>
+  <div class="card-body">
+    <ul class="mb-0 ps-3 hint" style="line-height:1.9">
+      <li>Exports are generated from the database at download time.</li>
+      <li>Spreadsheet cells beginning with <span class="mono">= + - @</span> are prefixed with an apostrophe to prevent formula injection.</li>
+      <li>HTTP checks that failed at the transport layer export a blank status, never <span class="mono">0</span>.</li>
+      <li>403, 401 and 429 are labelled access-restricted and are not counted as confirmed broken links.</li>
+    </ul>
+  </div>
+</div>
+</div>
+<!-- filter:fragment:end -->
+{% endblock %}

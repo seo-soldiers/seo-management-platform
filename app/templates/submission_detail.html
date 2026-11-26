@@ -1,0 +1,407 @@
+{% extends "base.html" %}
+{% import "macros.html" as ui with context %}
+{% block header_actions %}
+<a class="btn btn-sm btn-outline-brand" href="/submissions/{{ submission.id }}/export.csv">Export CSV</a>
+{% if can_edit %}
+<form method="post" action="/submissions/{{ submission.id }}/resubmit" class="d-inline">
+  {{ ui.csrf_field() }}
+  <button class="btn btn-sm btn-brand" type="submit">{% if submission.status == 'draft' %}Submit draft for checking{% else %}Resubmit for review{% endif %}</button>
+</form>
+{% endif %}
+{% if is_admin and submission.status in ['review', 'returned', 'checking'] %}
+<form method="post" action="/submissions/{{ submission.id }}/approve" class="d-inline">
+  {{ ui.csrf_field() }}
+  <button class="btn btn-sm btn-brand" type="submit">Approve payable links</button>
+</form>
+{% endif %}
+{% if is_admin and submission.status in ['checking', 'review'] %}
+<form method="post" action="/submissions/{{ submission.id }}/allow-edit" class="d-inline">
+  {{ ui.csrf_field() }}
+  <input type="hidden" name="reason" value="Admin allowed editing before final review.">
+  <button class="btn btn-sm btn-outline-brand" type="submit">Allow editing</button>
+</form>
+{% endif %}
+{% if is_admin and submission.edit_authorised_at %}
+<form method="post" action="/submissions/{{ submission.id }}/end-edit" class="d-inline">
+  {{ ui.csrf_field() }}
+  <button class="btn btn-sm btn-outline-danger" type="submit">End editing</button>
+</form>
+{% endif %}
+{% if can_edit or (is_admin and submission.status != 'approved') %}
+<form method="post" action="/submissions/{{ submission.id }}/delete" class="d-inline" data-confirm="Move this submission to Trash?">
+  {{ ui.csrf_field() }}
+  <button class="btn btn-sm btn-outline-danger" type="submit">Delete</button>
+</form>
+{% endif %}
+{% endblock %}
+
+{% block content %}
+<div class="stat-grid">
+  <div class="stat">
+    <div class="label">Status</div>
+    <div class="value fs-4">{{ status_label }}</div>
+    <div class="meta">{{ submission.project.name if submission.project else "—" }} · {{ submission.period_label }}</div>
+  </div>
+  <div class="stat is-success">
+    <div class="label">Verified</div>
+    <div class="value">{{ submission.verified_count }}</div>
+    <div class="meta">Link found and keyword in anchor</div>
+  </div>
+  <div class="stat is-warning">
+    <div class="label">Flagged</div>
+    <div class="value">{{ submission.flagged_count }}</div>
+    <div class="meta">Wrong, missing, duplicate or broken</div>
+  </div>
+  <div class="stat is-info">
+    <div class="label">Approved</div>
+    <div class="value">{{ submission.approved_count }}</div>
+    <div class="meta">{{ submission.returned_count }} returned for correction</div>
+  </div>
+  <div class="stat">
+    <div class="label">Referring domains</div>
+    <div class="value">{{ metrics.referring_domains }}</div>
+    <div class="meta">{{ metrics.source_pages }} source pages · {{ placements|length }} rows</div>
+  </div>
+  <div class="stat">
+    <div class="label">Submitted</div>
+    <div class="value fs-4">{{ submission.created_at|dt("%d %b") }}</div>
+    <div class="meta">by {{ submission.user.username if submission.user else "—" }} · {{ submission.kind|title }}</div>
+  </div>
+</div>
+
+<div class="card mb-3">
+  <div class="card-body d-flex flex-wrap gap-3 align-items-end justify-content-between">
+    <div>
+      <div class="hint">Deadline</div>
+      <div class="d-flex align-items-center gap-2 mt-1">
+        <span class="badge {{ deadline.badge }}">{{ deadline.label }}</span>
+        <span>{{ submission.due_at|dt("%d %b %Y, %H:%M") if submission.due_at else "Not set" }}</span>
+      </div>
+    </div>
+    {% if is_admin %}
+    <form method="post" action="/submissions/{{ submission.id }}/deadline" class="d-flex gap-2 align-items-end flex-wrap">
+      {{ ui.csrf_field() }}
+      <div>
+        <label class="form-label" for="due_at">Set deadline</label>
+        <input class="form-control form-control-sm" type="datetime-local" id="due_at" name="due_at" value="{{ submission.due_at.strftime('%Y-%m-%dT%H:%M') if submission.due_at else '' }}">
+      </div>
+      <button class="btn btn-sm btn-outline-brand" type="submit">Save deadline</button>
+    </form>
+    {% endif %}
+  </div>
+</div>
+
+<div class="card mb-3">
+  <div class="card-body d-flex flex-wrap gap-3 align-items-center justify-content-between">
+    <div class="d-flex align-items-center gap-2">
+      <span class="badge {{ edit_state.badge }}">{{ edit_state.label }}</span>
+      <div>
+        <div>{{ edit_state.hint }}</div>
+        {% if not is_admin and submission.status == 'approved' %}
+        <div class="hint">Approved submissions are final and cannot be edited.</div>
+        {% elif not can_edit and submission.status != 'approved' %}
+        <div class="hint">Ask an administrator to allow editing on this submission.</div>
+        {% elif not can_edit %}
+        <div class="hint">Approved submissions are final and cannot be edited.</div>
+        {% endif %}
+      </div>
+    </div>
+    {% if edit_state.key == 'authorised' %}
+    <div class="hint">
+      Allowed by {{ edit_authorised_by.username if edit_authorised_by else "—" }} at {{ submission.edit_authorised_at|dt }}.
+      {% if edit_authorised_reason %}Reason: {{ edit_authorised_reason }}{% endif %}
+    </div>
+    {% endif %}
+    {% if is_admin and submission.status in ['checking', 'review'] and submission.edit_authorised_at %}
+    <form method="post" action="/submissions/{{ submission.id }}/end-edit" class="d-inline">
+      {{ ui.csrf_field() }}
+      <button class="btn btn-sm btn-outline-danger" type="submit">End editing</button>
+    </form>
+    {% endif %}
+  </div>
+</div>
+
+{% if submission.admin_message %}
+<div class="alert alert-{{ 'danger' if submission.status == 'returned' else 'info' }}">
+  <strong>Message from the admin:</strong> {{ submission.admin_message }}
+</div>
+{% endif %}
+
+{% if can_edit and submission.status != 'approved' %}
+<div class="card mb-3">
+  <div class="card-header">Fill this draft from a spreadsheet</div>
+  <div class="card-body">
+    <p class="hint mb-2">
+      Download the pre-filled template for this submission. It has one row per
+      planned link with the columns <strong>Target URL</strong>,
+      <strong>Keyword</strong>, <strong>Page Name</strong>, <strong>Source URL</strong>,
+      <strong>Anchor Text</strong> and <strong>Notes</strong>. Keep Target URL and
+      Keyword unchanged so the filled rows map back onto this draft. Uploading a
+      template updates existing rows; it never creates a second submission.
+    </p>
+    <div class="d-flex flex-wrap gap-2 align-items-end">
+      <a class="btn btn-sm btn-outline-brand" href="/submissions/{{ submission.id }}/template.xlsx">Download template</a>
+      <form method="post" action="/submissions/{{ submission.id }}/template" enctype="multipart/form-data" class="d-flex flex-wrap gap-2 align-items-end">
+        {{ ui.csrf_field() }}
+        <div>
+          <label class="form-label" for="template-upload">Filled template</label>
+          <input class="form-control form-control-sm" type="file" id="template-upload" name="upload" accept=".xlsx,.csv" required>
+        </div>
+        <button class="btn btn-sm btn-brand" type="submit">Import filled template</button>
+      </form>
+    </div>
+  </div>
+</div>
+{% endif %}
+
+{% if adjustments %}
+<div class="alert alert-warning">
+  <strong>Payment adjustments:</strong>
+  {% for adjustment in adjustments %}
+  <span class="badge {{ 'badge-success' if adjustment.amount > 0 else 'badge-problem' }}">{{ adjustment.amount|money }}</span>
+  {{ adjustment.reason or "Adjustment" }}{{ ", " if not loop.last }}
+  {% endfor %}
+</div>
+{% endif %}
+
+{% if domains %}
+<div class="card mb-3">
+  <div class="card-header">Referring domains</div>
+  <div class="card-body">
+    {% for domain in domains %}<span class="domain-chip">{{ domain }}</span>{% endfor %}
+    {% if metrics.referring_domains > domains|length %}<span class="hint">+{{ metrics.referring_domains - domains|length }} more</span>{% endif %}
+  </div>
+</div>
+{% endif %}
+
+{% if errors %}
+<div class="card mb-3">
+  <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+    <span>Rows that could not be used</span>
+    <span class="hint">{{ errors|length }} row(s)</span>
+  </div>
+  <div class="card-body border-bottom py-2">
+    <div class="d-flex flex-wrap gap-2 align-items-end">
+      <div class="flex-grow-1">
+        <label class="form-label mb-1" for="error-search">Search</label>
+        <input class="form-control form-control-sm" type="search" id="error-search" placeholder="Problem or value">
+      </div>
+      <button class="btn btn-sm btn-outline-brand" type="button" id="error-filter-btn">Filter</button>
+      <button class="btn btn-sm btn-outline-secondary" type="button" id="error-clear-btn">Clear</button>
+    </div>
+  </div>
+  <div class="table-wrap">
+    <table class="table mb-0" id="error-table">
+      <thead><tr><th>Row</th><th>Problem</th><th>Value</th></tr></thead>
+      <tbody>
+        {% for error in errors %}
+        <tr data-error-row data-search="{{ (error.message or '')|lower }} {{ (error.value or '')|lower }}">
+          <td>{{ error.row }}</td>
+          <td>{{ error.message }}</td>
+          <td class="hint">{{ error.value or "" }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="card-body d-flex justify-content-between align-items-center flex-wrap gap-2" id="error-pager">
+    <span class="hint" id="error-count"></span>
+    <div class="d-flex gap-2">
+      <button class="btn btn-xs btn-outline-brand" type="button" id="error-prev">Prev</button>
+      <button class="btn btn-xs btn-outline-brand" type="button" id="error-next">Next</button>
+    </div>
+  </div>
+</div>
+{% endif %}
+
+{% if can_edit and submission.status in ['draft', 'returned'] %}
+<div class="card mb-3">
+  <div class="card-header">Draft ready for review</div>
+  <div class="card-body">
+    <p class="hint mb-2">
+      {{ filled_count }} of {{ placements|length }} row(s) filled with a source URL.
+      {% if missing_count %}{{ missing_count }} row(s) still need a source URL.{% endif %}
+    </p>
+    <form method="post" action="/submissions/{{ submission.id }}/resubmit">
+      {{ ui.csrf_field() }}
+      <button class="btn btn-sm btn-brand" type="submit">Submit for checking</button>
+    </form>
+  </div>
+</div>
+{% endif %}
+
+{% if can_edit and submission.status == 'review' and submission.edit_authorised_at %}
+<div class="card mb-3">
+  <div class="card-header">Send the authorised edits back for review</div>
+  <div class="card-body">
+    <p class="hint mb-2">
+      You are editing this submission with an administrator's authorisation.
+      Submitting will lock it again and start a fresh verification pass.
+    </p>
+    <form method="post" action="/submissions/{{ submission.id }}/resubmit">
+      {{ ui.csrf_field() }}
+      <button class="btn btn-sm btn-brand" type="submit">Submit changes for review</button>
+    </form>
+  </div>
+</div>
+{% endif %}
+
+<div class="card mb-3">
+  <div class="card-header d-flex justify-content-between align-items-center">
+    <span>Links in this submission</span>
+    <span class="hint">{{ placements|length }} row(s)</span>
+  </div>
+  <div class="table-wrap preview-table">
+    <table class="table table-hover mb-0">
+      <thead>
+        <tr>
+          <th>#</th><th>Target URL</th><th>Keyword</th><th>Source URL</th><th>Referring domain</th><th>Anchor</th>
+          {% if is_admin %}<th>Automatic result</th>{% endif %}
+          <th>Notes</th>
+          <th>Status</th>
+          {% if is_admin %}<th>Flag detail</th>{% endif %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for placement in placements %}
+        <tr>
+          <td>{{ placement.placement_index or loop.index }}</td>
+          <td class="url-cell"><span class="url">{{ placement.target_url|truncate_url(48) }}</span></td>
+          <td>{{ placement.keyword or "—" }}</td>
+          <td class="url-cell">
+            {% if placement.source_page_url %}
+            <a class="url" href="{{ placement.source_page_url }}" target="_blank" rel="noopener noreferrer">{{ placement.source_page_url|truncate_url(48) }}</a>
+            {% else %}<span class="hint">Not filled yet</span>{% endif %}
+          </td>
+          <td>{{ placement.source_domain or "—" }}</td>
+          <td>{{ placement.expected_anchor_text or "—" }}</td>
+          {% if is_admin %}
+          <td><span class="badge {{ placement.verification_status|badge_class }}">{{ placement.verification_status }}</span></td>
+          {% endif %}
+          <td class="hint">{{ placement.notes or "—" }}</td>
+          <td>
+            {% if placement.review_status == 'approved' %}<span class="badge badge-success">Approved</span>
+            {% elif placement.review_status == 'returned' %}<span class="badge badge-attention">Needs correction</span>
+            {% elif placement.review_status == 'planned' %}<span class="badge badge-neutral">Planned</span>
+            {% else %}<span class="badge badge-pending">Pending review</span>{% endif %}
+            {% if is_admin and submission.status != 'approved' and placement.review_status != 'approved' %}
+            <div class="mt-1 d-flex gap-1">
+              <form method="post" action="/submissions/{{ submission.id }}/rows/{{ placement.id }}/review" class="d-inline">
+                {{ ui.csrf_field() }}
+                <input type="hidden" name="action" value="approve">
+                <button class="btn btn-xs btn-outline-brand" type="submit">Approve</button>
+              </form>
+              <form method="post" action="/submissions/{{ submission.id }}/rows/{{ placement.id }}/review" class="d-inline">
+                {{ ui.csrf_field() }}
+                <input type="hidden" name="action" value="reject">
+                <input type="hidden" name="note" value="Rejected by administrator.">
+                <button class="btn btn-xs btn-outline-danger" type="submit">Reject</button>
+              </form>
+            </div>
+            {% endif %}
+          </td>
+          {% if is_admin %}<td class="hint">{{ placement.flag_reason or "—" }}</td>{% endif %}
+        </tr>
+        {% if can_edit and placement.review_status != 'approved' %}
+        <tr class="table-light">
+          <td></td>
+          <td colspan="{{ 10 if is_admin else 8 }}">
+            <form method="post" action="{% if submission.status == 'returned' %}/placements/{{ placement.id }}/correct{% else %}/submissions/{{ submission.id }}/rows/{{ placement.id }}{% endif %}" class="row g-2 align-items-end">
+              {{ ui.csrf_field() }}
+              <div class="col-md-4">
+                <label class="form-label" for="source-{{ placement.id }}">Source URL</label>
+                <input class="form-control form-control-sm" id="source-{{ placement.id }}" name="source_page_url" value="{{ placement.source_page_url or '' }}" placeholder="https://publisher.example/article">
+              </div>
+              <div class="col-md-3">
+                <label class="form-label" for="anchor-{{ placement.id }}">Anchor text</label>
+                <input class="form-control form-control-sm" id="anchor-{{ placement.id }}" name="anchor_text" value="{{ placement.expected_anchor_text or '' }}" placeholder="Anchor text with the keyword">
+              </div>
+              <div class="col-md-2">
+                <label class="form-label" for="notes-{{ placement.id }}">Notes</label>
+                <input class="form-control form-control-sm" id="notes-{{ placement.id }}" name="notes" value="{{ placement.notes or '' }}">
+              </div>
+              <div class="col-md-2">
+                <button class="btn btn-sm btn-outline-brand" type="submit">Save row</button>
+              </div>
+            </form>
+            {% if not placement.source_page_url %}
+            <form method="post" action="/submissions/{{ submission.id }}/rows/{{ placement.id }}/remove" class="mt-2">
+              {{ ui.csrf_field() }}
+              <button class="btn btn-sm btn-outline-danger" type="submit">Remove unfilled row</button>
+            </form>
+            {% endif %}
+          </td>
+        </tr>
+        {% endif %}
+        {% else %}
+        <tr><td colspan="{{ 10 if is_admin else 8 }}">{{ ui.empty_state("No links", "This submission has no usable rows. Upload a corrected sheet.") }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{% if submission.status == 'returned' and is_owner %}
+<div class="card mt-3">
+  <div class="card-header">Ready for review?</div>
+  <div class="card-body d-flex flex-wrap justify-content-between align-items-center gap-2">
+    <div class="hint mb-0">Fix every row marked “Needs correction”, then resubmit. Approved rows are not affected.</div>
+    <form method="post" action="/submissions/{{ submission.id }}/resubmit">
+      {{ ui.csrf_field() }}
+      <button class="btn btn-sm btn-brand" type="submit">Resubmit for review</button>
+    </form>
+  </div>
+</div>
+{% endif %}
+
+{% if submission.status == 'draft' and can_edit %}
+<div class="card mt-3">
+  <div class="card-header">Draft created from website pages</div>
+  <div class="card-body">
+    <p class="hint">Fill the source URL and anchor on each row, then submit the draft for live checking.</p>
+  </div>
+</div>
+{% endif %}
+
+{% if is_admin and submission.status in ['review', 'returned', 'checking'] %}
+<div class="card">
+  <div class="card-header">Admin review</div>
+  <div class="card-body">
+    <p class="hint">Approving pays every verified link at {{ submission.project.payout_rate|money }} per link. Flagged links are returned, not paid.</p>
+    {% if submission.status != 'checking' %}
+    <form method="post" action="/submissions/{{ submission.id }}/return" class="row g-2 align-items-end">
+      {{ ui.csrf_field() }}
+      <div class="col-md-8">
+        <label class="form-label" for="message">Return for correction</label>
+        <input class="form-control form-control-sm" id="message" name="message" placeholder="What should the publisher fix?">
+      </div>
+      <div class="col-md-4">
+        <button class="btn btn-sm btn-outline-danger" type="submit">Return submission</button>
+      </div>
+    </form>
+    {% endif %}
+  </div>
+</div>
+{% endif %}
+
+{% if is_admin %}
+<div class="card mt-3">
+  <div class="card-header">Submission audit trail</div>
+  <div class="table-wrap">
+    <table class="table table-sm mb-0">
+      <thead><tr><th>At</th><th>Actor</th><th>Action</th><th>Detail</th></tr></thead>
+      <tbody>
+        {% for event in audit_events %}
+        <tr>
+          <td class="nowrap">{{ event.created_at|dt("%d %b %H:%M") }}</td>
+          <td>{{ event.actor_name or "—" }}</td>
+          <td><span class="badge badge-neutral">{{ event.action }}</span></td>
+          <td class="hint">{{ event.detail or "" }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

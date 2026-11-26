@@ -1,0 +1,112 @@
+{% import "macros.html" as ui with context %}
+<div class="card mb-3" id="project-pages">
+  <div class="card-header d-flex justify-content-between align-items-center gap-2 flex-wrap">
+    <span>{{ "Website pages" if is_admin else "Assigned pages" }} <span class="hint">· {{ page.total }} active</span></span>
+    <div class="d-flex gap-2 flex-wrap align-items-center">
+      <form class="d-flex gap-2" method="get" action="{{ '/projects/' ~ project.id ~ '/edit' if targets_from_edit else '/projects/' ~ project.id }}" data-filter-form>
+        <input class="form-control form-control-sm" name="q" value="{{ q }}" placeholder="Search pages, keywords or labels" aria-label="Search {{ 'website pages' if is_admin else 'assigned pages' }}">
+      </form>
+      {% if is_admin %}
+      <a class="btn btn-sm btn-outline-secondary" href="/pages?project_id={{ project.id }}">Full inventory</a>
+      {% endif %}
+    </div>
+  </div>
+
+  {% if is_admin %}
+  <!-- filter:fragment:start -->
+  <div data-filter-results aria-live="polite">
+    <form id="project-targets-bulk" method="post" action="/projects/{{ project.id }}/targets/bulk-delete" data-confirm="Move the selected pages to Trash? Planned links move with them; verified, submitted or paid backlinks keep their stored URL and history.">
+      {{ ui.csrf_field() }}
+      <input type="hidden" name="from_edit" value="{{ 1 if targets_from_edit else 0 }}">
+      <div class="bulk-bar m-3 mb-0">
+        <div><span class="count" data-check-count>0</span> page(s) selected</div>
+        <div class="bulk-counts">Deleting a page trashes its planned links; verified, submitted or paid backlinks keep their stored URL and history.</div>
+        <button class="btn btn-sm btn-outline-danger" type="submit" data-check-submit disabled>Delete selected pages</button>
+      </div>
+      <div class="table-wrap mt-3">
+        <table class="table table-hover mb-0">
+          <thead>
+            <tr>
+              <th class="checkbox-cell"><input class="form-check-input" type="checkbox" data-check-all aria-label="Select all pages on this page"></th>
+              <th>Page Name</th>
+              <th>URL</th>
+              <th>Primary Keywords</th>
+              <th class="text-end">Approved links</th>
+              <th class="text-end"></th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in coverage %}
+            <tr class="editable" data-inline-row data-project-id="{{ project.id }}" data-target-id="{{ row.target.id }}" data-inline-url="/projects/{{ project.id }}/targets/{{ row.target.id }}/inline" data-inline-fields="url,page_label,primary_keyword" data-inline-next="{{ return_to }}">
+              <td class="checkbox-cell"><input class="form-check-input" type="checkbox" name="target_ids" value="{{ row.target.id }}" data-check-item aria-label="Select {{ row.target.url }}"></td>
+              <td data-inline-field="page_label">{{ row.target.page_label or "—" }}</td>
+              <td class="url-cell" data-inline-field="url">
+                <span class="url" data-value="{{ row.target.url }}">{{ row.target.url|truncate_url(64) }}</span>
+              </td>
+              <td data-inline-field="primary_keyword">{{ row.target.primary_keyword or "—" }}</td>
+              <td class="text-end">{{ row.approved }}</td>
+              <td class="text-end nowrap">
+                <a class="btn btn-xs btn-outline-brand" href="/projects/{{ project.id }}/targets/{{ row.target.id }}/edit?next={{ return_to|urlencode }}">Edit</a>
+                <button class="btn btn-xs btn-outline-danger" type="submit" form="project-targets-bulk" data-confirm="Move this page to Trash? Planned links move with it; verified, submitted or paid backlinks keep their stored URL and history.">Delete</button>
+              </td>
+            </tr>
+            {% else %}
+            <tr><td colspan="6">{{ ui.empty_state("No website pages", "Add a page below or import a page sheet for this project.") }}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {{ ui.pagination(page) }}
+    </form>
+  </div>
+  <!-- filter:fragment:end -->
+  {% else %}
+  <!-- filter:fragment:start -->
+  <div data-filter-results aria-live="polite">
+    <div class="table-wrap">
+      <table class="table table-hover mb-0">
+        <thead><tr><th>Page Name</th><th>URL</th><th>Primary Keywords</th><th class="text-end">Approved links</th></tr></thead>
+        <tbody>
+          {% for row in coverage %}
+          <tr>
+            <td>{{ row.target.page_label or "—" }}</td>
+            <td class="url-cell"><span class="url">{{ row.target.url|truncate_url(64) }}</span></td>
+            <td>{{ row.target.primary_keyword or "—" }}</td>
+            <td class="text-end">{{ row.approved }}</td>
+          </tr>
+          {% else %}
+          <tr><td colspan="4">{{ ui.empty_state("No website pages", "The administrator has not added target pages yet.") }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {{ ui.pagination(page) }}
+  </div>
+  <!-- filter:fragment:end -->
+  {% endif %}
+
+  {% if is_admin %}
+  <div class="card-body border-top">
+    <div class="fw-semibold mb-2">Add a page</div>
+    <form method="post" action="/projects/{{ project.id }}/targets" class="row g-2 align-items-end">
+      {{ ui.csrf_field() }}
+      <input type="hidden" name="from_edit" value="{{ 1 if targets_from_edit else 0 }}">
+      <div class="col-md-3">
+        <label class="form-label" for="new_target_name">Page Name</label>
+        <input class="form-control form-control-sm" id="new_target_name" name="page_label" placeholder="Homepage">
+      </div>
+      <div class="col-md-4">
+        <label class="form-label" for="new_target_url">URL</label>
+        <input class="form-control form-control-sm" id="new_target_url" name="url" placeholder="https://example.com/page" required>
+      </div>
+      <div class="col-md-3">
+        <label class="form-label" for="new_target_keyword">Primary Keywords</label>
+        <input class="form-control form-control-sm" id="new_target_keyword" name="primary_keyword">
+      </div>
+      <div class="col-md-2">
+        <button class="btn btn-sm btn-brand w-100" type="submit">Add page</button>
+      </div>
+    </form>
+  </div>
+  {% endif %}
+</div>

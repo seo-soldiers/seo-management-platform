@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% import "macros.html" as ui with context %}
+{% block header_actions %}
+<a class="btn btn-sm btn-brand" href="/users/new">New user</a>
+{% endblock %}
+
+{% block content %}
+<form class="filter-bar" method="get" action="/users" data-filter-form>
+  <div class="date-filter">
+    <div>
+      <label class="form-label" for="q">Search users</label>
+      <input class="form-control form-control-sm" type="search" id="q" name="q" value="{{ q }}" placeholder="Username, name or role">
+    </div>
+    <div>
+      <label class="form-label" for="role_filter">Role</label>
+      <select class="form-select form-select-sm" id="role_filter" name="role_filter">
+        <option value="">All roles</option>
+        <option value="admin" {{ 'selected' if role_filter == 'admin' }}>Administrator</option>
+        <option value="user" {{ 'selected' if role_filter == 'user' }}>Publisher</option>
+      </select>
+    </div>
+    <div>
+      <label class="form-label" for="status_filter">Status</label>
+      <select class="form-select form-select-sm" id="status_filter" name="status_filter">
+        <option value="">Any status</option>
+        <option value="active" {{ 'selected' if status_filter == 'active' }}>Active</option>
+        <option value="disabled" {{ 'selected' if status_filter == 'disabled' }}>Disabled</option>
+      </select>
+    </div>
+  </div>
+</form>
+
+<!-- filter:fragment:start -->
+<div data-filter-results aria-live="polite">
+<div class="page-toolbar">
+  <div class="hint"><strong data-result-count>{{ users|length }}</strong> user{{ '' if users|length == 1 else 's' }}</div>
+</div>
+<div class="card">
+  <div class="table-wrap">
+    <table class="table table-hover mb-0">
+      <thead>
+        <tr>
+          <th>User</th><th>Role</th><th>Status</th><th class="text-end">Projects</th>
+          <th class="text-end">Submissions</th><th class="text-end">Due</th>
+          <th class="text-end">Paid</th><th>Last login</th><th class="text-end"></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for account in users %}
+        <tr>
+          <td>
+            <a class="fw-semibold" href="/users/{{ account.id }}">{{ account.username }}</a>
+            {% if account.display_name %}<div class="hint">{{ account.display_name }}</div>{% endif %}
+          </td>
+          <td><span class="badge {{ 'badge-info' if account.role == 'admin' else 'badge-neutral' }}">{{ account.role|title }}</span></td>
+          <td>{% if account.is_active %}<span class="badge badge-success">Active</span>{% else %}<span class="badge badge-neutral">Disabled</span>{% endif %}</td>
+          <td class="text-end">{{ project_counts.get(account.id, 0) }}</td>
+          <td class="text-end">{{ submission_counts.get(account.id, 0) }}</td>
+          <td class="text-end">{{ balances[account.id].due|money }}</td>
+          <td class="text-end">{{ balances[account.id].paid|money }}</td>
+          <td class="hint">{{ account.last_login_at|dt("%d %b %Y") if account.last_login_at else "—" }}</td>
+          <td class="text-end">
+            <a class="btn btn-xs btn-outline-brand" href="/users/{{ account.id }}">Open</a>
+            {% if account.id != user.id %}
+            <form method="post" action="/users/{{ account.id }}/toggle" class="d-inline">
+              {{ ui.csrf_field() }}
+              <button class="btn btn-xs btn-outline-secondary" type="submit">{{ "Disable" if account.is_active else "Enable" }}</button>
+            </form>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+</div>
+<!-- filter:fragment:end -->
+{% endblock %}

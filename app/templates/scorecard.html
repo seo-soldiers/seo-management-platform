@@ -1,0 +1,149 @@
+{% extends "base.html" %}
+{% import "macros.html" as ui with context %}
+{% block header_actions %}
+<a class="btn btn-sm btn-outline-brand" href="/scorecard/export/xlsx?project_id={{ selected_project_id or '' }}">XLSX</a>
+<a class="btn btn-sm btn-outline-brand" href="/scorecard/export/csv?project_id={{ selected_project_id or '' }}">CSV</a>
+{% endblock %}
+
+{% block content %}
+<div class="filter-bar">
+  <form method="get" action="/scorecard" data-filter-form>
+    {{ ui.project_select(projects, selected_project_id) }}
+    <div>
+      <label class="form-label" for="gate">Gate</label>
+      <select class="form-select form-select-sm" id="gate" name="gate">
+        <option value="">All links</option>
+        {% for value, label in gate_filters.items() %}
+        <option value="{{ value }}" {{ 'selected' if gate == value }}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div>
+      <label class="form-label" for="q">Search</label>
+      <input class="form-control form-control-sm" id="q" name="q" value="{{ q }}" placeholder="URL, anchor">
+    </div>
+    <a class="btn btn-sm btn-outline-secondary" href="/scorecard">Reset</a>
+  </form>
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-6 col-lg-2"><div class="card h-100"><div class="card-body py-2"><div class="hint">Links</div><div class="h3 mb-0">{{ counts.total }}</div></div></div></div>
+  <div class="col-6 col-lg-2"><div class="card h-100"><div class="card-body py-2"><div class="hint">Indexed</div><div class="h3 mb-0 text-success">{{ counts.indexed }}</div></div></div></div>
+  <div class="col-6 col-lg-2"><div class="card h-100"><div class="card-body py-2"><div class="hint">Not indexed</div><div class="h3 mb-0 text-danger">{{ counts.not_indexed }}</div></div></div></div>
+  <div class="col-6 col-lg-2"><div class="card h-100"><div class="card-body py-2"><div class="hint">Unchecked</div><div class="h3 mb-0">{{ counts.unknown }}</div></div></div></div>
+  <div class="col-6 col-lg-2"><div class="card h-100"><div class="card-body py-2"><div class="hint">In GSC Links</div><div class="h3 mb-0">{{ counts.gsc_appears }}</div></div></div></div>
+  <div class="col-6 col-lg-2"><div class="card h-100"><div class="card-body py-2"><div class="hint">Payout blocked</div><div class="h3 mb-0 text-danger">{{ counts.blocked }}</div></div></div></div>
+</div>
+
+<div class="card mb-3">
+  <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+    <span>Verification jobs</span>
+    {% if latest_run %}
+    <span class="hint">
+      Last run #{{ latest_run.id }} · {{ latest_run.status|replace("_", " ")|title }}
+      · {{ latest_run.checked_count }}/{{ latest_run.total }} checked
+      · {{ latest_run.indexed_count }} indexed · {{ latest_run.not_indexed_count }} not indexed
+      · {{ latest_run.inconclusive_count }} inconclusive
+      · {{ latest_run.flagged_count }} flagged
+    </span>
+    {% else %}
+    <span class="hint">No index check has run yet.</span>
+    {% endif %}
+  </div>
+  <div class="card-body d-flex flex-wrap gap-2">
+    <form method="post" action="/scorecard/check-index" class="d-flex align-items-center gap-2" data-once>
+      {{ ui.csrf_field() }}
+      <input type="hidden" name="project_id" value="{{ selected_project_id or '' }}">
+      <input type="hidden" name="only_live" value="on">
+      <button class="btn btn-sm btn-brand" type="submit">Check Google index for live links</button>
+      <span class="hint">Flags live links that are not indexed and blocks their payout.</span>
+    </form>
+    <form method="post" action="/scorecard/sync-anchors" class="d-flex align-items-center gap-2" data-once>
+      {{ ui.csrf_field() }}
+      <input type="hidden" name="project_id" value="{{ selected_project_id or '' }}">
+      <button class="btn btn-sm btn-outline-brand" type="submit">Reclassify anchors</button>
+      <span class="hint">Exact, partial, brand, naked URL or generic.</span>
+    </form>
+  </div>
+</div>
+
+<div data-filter-results aria-live="polite">
+  <div class="card">
+    <div class="card-header">
+      Link impact scorecard
+      <span class="hint">{{ page.total }} link{{ '' if page.total == 1 else 's' }}</span>
+    </div>
+    <div class="table-wrap">
+      <table class="table table-hover mb-0">
+        <thead>
+          <tr>
+            <th>Link</th>
+            <th>Project</th>
+            <th>Anchor</th>
+            <th>Index</th>
+            <th>GSC Links</th>
+            <th>Target movement</th>
+            <th>Payout</th>
+            <th>Verdict</th>
+            <th>Checked</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for item in page.items %}
+          {% set score = item.score %}
+          {% set placement = item.placement %}
+          {% set gates = item.gates %}
+          <tr>
+            <td>
+              <a href="/placements/{{ placement.id }}">#{{ placement.id }}</a>
+              <div class="hint">{{ placement.source_page_url|truncate_url(46) if placement.source_page_url else "No source URL" }}</div>
+            </td>
+            <td class="hint">{{ item.project_name }}</td>
+            <td>
+              {{ placement.actual_anchor_text|truncate_url(24) if placement.actual_anchor_text else (placement.expected_anchor_text|truncate_url(24) if placement.expected_anchor_text else "—") }}
+              <div class="hint">{{ anchor_labels.get(score.anchor_type, score.anchor_type) }}</div>
+            </td>
+            <td>
+              <span class="badge badge-{{ 'found' if score.indexed_status == 'indexed' else ('missing' if score.indexed_status == 'not_indexed' else 'pending') }}">
+                {{ index_labels.get(score.indexed_status, score.indexed_status) }}
+              </span>
+            </td>
+            <td>
+              <span class="badge badge-{{ 'found' if score.gsc_links_status == 'appears' else ('missing' if score.gsc_links_status == 'absent' else 'pending') }}">
+                {{ gsc_labels.get(score.gsc_links_status, score.gsc_links_status) }}
+              </span>
+            </td>
+            <td>
+              {% if gates.impressions_delta is not none or gates.position_delta is not none %}
+              <div class="hint">
+                {% if gates.impressions_delta is not none %}Impr. {{ "%+d"|format(gates.impressions_delta) }}{% endif %}
+                {% if gates.position_delta is not none %} · Pos. {{ "%+.1f"|format(gates.position_delta) }}{% endif %}
+              </div>
+              <div class="hint">{{ gates.gate3|title }}</div>
+              {% else %}
+              <span class="hint">No metrics yet</span>
+              {% endif %}
+            </td>
+            <td>
+              {% if score.payout_blocked %}
+              <span class="badge badge-missing" title="{{ score.blocked_reason or '' }}">Blocked</span>
+              {% else %}
+              <span class="badge badge-found">Eligible</span>
+              {% endif %}
+            </td>
+            <td>
+              <span class="badge badge-{{ 'found' if gates.verdict == 'keep' else ('missing' if gates.verdict == 'kill' else 'pending') }}">{{ gates.verdict|replace("_", " ")|title }}</span>
+            </td>
+            <td class="nowrap hint">{{ score.indexed_checked_at|dt if score.indexed_checked_at else "Never" }}</td>
+          </tr>
+          {% else %}
+          <tr><td colspan="9">{{ ui.empty_state("No scored links", "Add placements with a source URL, then run an index check.", "/placements", "View placements") }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{{ ui.pagination(page) }}
+
+{% endblock %}

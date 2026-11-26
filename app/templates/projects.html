@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% import "macros.html" as ui with context %}
+{% block header_actions %}
+{% if is_admin %}<a class="btn btn-sm btn-brand" href="/projects/new">New project</a>{% endif %}
+{% endblock %}
+
+{% block content %}
+<form class="filter-bar" method="get" action="/projects" data-filter-form>
+  <div class="date-filter">
+    <div>
+      <label class="form-label" for="q">Search projects</label>
+      <input class="form-control form-control-sm" type="search" id="q" name="q" value="{{ q }}" placeholder="Name, website, note or owner">
+    </div>
+    <div class="form-check mb-1">
+      <input class="form-check-input" type="checkbox" id="archived" name="archived" value="1" {{ 'checked' if archived }}>
+      <label class="form-check-label" for="archived">Include archived</label>
+    </div>
+  </div>
+</form>
+
+<!-- filter:fragment:start -->
+<div data-filter-results aria-live="polite">
+<div class="page-toolbar">
+  <div class="hint"><strong data-result-count>{{ page.total }}</strong> project{{ '' if page.total == 1 else 's' }}</div>
+</div>
+
+<div class="card">
+  <div class="table-wrap">
+    <table class="table table-hover mb-0">
+      <thead>
+        <tr>
+          <th>Project</th><th>Website</th>
+          {% if is_admin %}<th>Owner</th><th class="text-end">Rate</th>{% endif %}
+          <th class="text-end">Targets</th><th class="text-end">Backlink rows</th>
+          <th>Status</th><th class="text-end">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}
+        {% set project = row.project %}
+        {% set counts = row.counts %}
+        <tr data-href="/projects/{{ project.id }}">
+          <td>
+            <a class="fw-semibold" href="/projects/{{ project.id }}">{{ project.name }}</a>
+            {% if project.notes %}<div class="hint">{{ project.notes|truncate_url(60) }}</div>{% endif %}
+          </td>
+          <td class="url-cell"><span class="url">{{ project.website_url|truncate_url(46) if project.website_url else "—" }}</span></td>
+          {% if is_admin %}
+          <td>{{ project.owner.username if project.owner else "—" }}</td>
+          <td class="text-end">{{ project.payout_rate|money }}</td>
+          {% endif %}
+          <td class="text-end">{{ counts.unique_targets }}</td>
+          <td class="text-end">{{ counts.placements }}</td>
+          <td>{% if project.is_archived %}<span class="badge badge-neutral">Archived</span>{% else %}<span class="badge badge-success">Active</span>{% endif %}</td>
+          <td class="text-end nowrap">
+            <a class="btn btn-xs btn-outline-brand" href="/projects/{{ project.id }}">Open</a>
+            <a class="btn btn-xs btn-outline-secondary" href="/pages?project_id={{ project.id }}">Pages</a>
+            {% if is_admin %}
+            <a class="btn btn-xs btn-outline-secondary" href="/projects/{{ project.id }}/edit">Edit</a>
+            <form method="post" action="/projects/{{ project.id }}/delete" class="d-inline" data-confirm="Move this project to Trash? All its pages and backlinks will be moved with it.">
+              {{ ui.csrf_field() }}
+              <button class="btn btn-xs btn-outline-danger" type="submit">Delete</button>
+            </form>
+            {% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="{{ 8 if is_admin else 6 }}">{{ ui.empty_state("No projects", "An administrator assigns projects to publishers; admins can create them here.", "/projects/new" if is_admin else None, "Create project" if is_admin else None) }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{{ ui.pagination(page) }}
+</div>
+<!-- filter:fragment:end -->
+{% endblock %}

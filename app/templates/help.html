@@ -1,0 +1,175 @@
+{% extends "base.html" %}
+{% import "macros.html" as ui with context %}
+{% block content %}
+<div class="row g-3">
+  <div class="col-lg-3">
+    <div class="card help-toc">
+      <div class="card-header">On this page</div>
+      <div class="card-body">
+        <a href="#workflow">The workflow</a>
+        <a href="#roles">Roles</a>
+        <a href="#project-scope">Project scope</a>
+        <a href="#pages">Website pages</a>
+        <a href="#preview">Preview before saving</a>
+        <a href="#verification">Verification results</a>
+        <a href="#payments">Payments</a>
+        <a href="#rechecks">Recrawl review</a>
+        <a href="#trash">Undo and Trash</a>
+        <a href="#dates">Dates and deadlines</a>
+        <a href="#faq">FAQ</a>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-9">
+    <div class="help-section card mb-3">
+      <div class="card-body">
+        <h2 id="workflow">The workflow</h2>
+        <div class="timeline mt-3">
+          <div class="item">
+            <div class="fw-semibold">1. Import website pages</div>
+            <div class="hint">An admin imports the pages that can receive backlinks. Re-importing an old sheet is safe: duplicates are skipped.</div>
+          </div>
+          <div class="item">
+            <div class="fw-semibold">2. Create a submission</div>
+            <div class="hint">Select pages and assign a draft to a publisher, or upload a backlink sheet directly. A full preview is shown before anything is written.</div>
+          </div>
+          <div class="item">
+            <div class="fw-semibold">3. Links are checked live</div>
+            <div class="hint">The source page is fetched and inspected. A link counts only when the target URL is present and the keyword appears in the anchor text.</div>
+          </div>
+          <div class="item">
+            <div class="fw-semibold">4. Admin reviews</div>
+            <div class="hint">Approve the payable links or return the submission with a message. Publishers fix returned rows and explicitly resubmit.</div>
+          </div>
+          <div class="item">
+            <div class="fw-semibold">5. Payment is created</div>
+            <div class="hint">Each approved submission becomes its own payout: approved links × rate, plus or minus any queued adjustments.</div>
+          </div>
+          <div class="item">
+            <div class="fw-semibold">6. Recrawls protect quality</div>
+            <div class="hint">Weekly or monthly recrawls flag lost links and changed anchors. The admin can request a replacement, deduct the value, or waive it.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="help-section card mb-3">
+      <div class="card-body">
+        <h2 id="roles">Roles</h2>
+        <h3>Administrator</h3>
+        <p>Sees every project, submission, payment and recrawl issue. Creates projects, assigns publishers, imports pages, sets deadlines, approves or returns submissions, and manages users and settings.</p>
+        <h3>Publisher</h3>
+        <p>Sees only assigned projects, their own submissions and their own payments. Uploads backlink sheets, fills draft rows, fixes returned rows, and responds to recrawl issues.</p>
+        <h3>What a publisher never sees</h3>
+        <p>Raw verification flags, other publishers' work, other projects, and admin-only tools. Publishers see only three review states: <strong>Pending review</strong>, <strong>Approved</strong> and <strong>Needs correction</strong>.</p>
+      </div>
+    </div>
+
+    <div class="help-section card mb-3">
+      <div class="card-body">
+        <h2 id="project-scope">Project scope</h2>
+        <p>Use the <strong>Project scope</strong> selector in the sidebar. The choice is remembered across every menu, so switching from Overview to Payments or Coverage keeps the same project.</p>
+        <p>Admins can choose <strong>All projects</strong> for aggregate metrics with a per-project breakdown. Publishers with one assigned project land on it automatically.</p>
+        <p>Coverage, pages, submissions, payments and recrawl review all respect the active project.</p>
+      </div>
+    </div>
+
+    <div class="help-section card mb-3">
+      <div class="card-body">
+        <h2 id="pages">Website pages</h2>
+        <p>The page inventory is the source of target URLs. Import an XLSX or CSV with columns <strong>Page Name</strong>, <strong>URL</strong> and <strong>Primary Keywords</strong>.</p>
+        <ul>
+          <li>Pages already in the project are detected and skipped.</li>
+          <li>Duplicates inside the same sheet are reported and skipped.</li>
+          <li>The import preview shows exactly what will be written; discard it to leave the database untouched.</li>
+          <li>Select pages and preview a draft submission for a publisher without preparing an Excel file.</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="help-section card mb-3">
+      <div class="card-body">
+        <h2 id="preview">Preview before saving</h2>
+        <p>Every import and upload has two steps: <strong>preview</strong> and <strong>confirm</strong>. The preview is read-only and shows row-level problems such as invalid URLs, unknown target pages, duplicates and anchors that do not contain the keyword.</p>
+        <p>Closing the preview or choosing <em>Discard</em> removes the temporary file. Confirm only when the counts look right.</p>
+      </div>
+    </div>
+
+    <div class="help-section card mb-3">
+      <div class="card-body">
+        <h2 id="verification">Verification results</h2>
+        <p>Each backlink is checked against its live source page:</p>
+        <ul>
+          <li><strong>Link Found</strong> — the target URL is present and the keyword is in the anchor.</li>
+          <li><strong>Link Missing</strong> — no matching link was found on the page.</li>
+          <li><strong>Wrong Destination</strong> — a link exists but points elsewhere.</li>
+          <li><strong>Anchor Text Mismatch</strong> — the link exists but the anchor does not contain the keyword.</li>
+          <li><strong>Nofollow / Sponsored / UGC</strong> — the link exists but the relationship attribute is visible and recorded.</li>
+          <li><strong>Source Page 404 / 410 / Server Error / Redirect</strong> — the source page itself has a problem.</li>
+          <li><strong>Access Blocked / Timeout / DNS / TLS</strong> — the check could not prove anything either way and is treated as inconclusive, not as a lost link.</li>
+        </ul>
+        <p>Only verified links that an admin approves are payable.</p>
+      </div>
+    </div>
+
+    <div class="help-section card mb-3">
+      <div class="card-body">
+        <h2 id="payments">Payments</h2>
+        <p>Each submission produces a separate payout record, so you can filter by submission, project, publisher, status and date. The amount is:</p>
+        <p class="mono">approved links × rate + queued adjustments</p>
+        <p>Adjustments are created in <a href="/rechecks">Recrawl review</a> when a lost link is deducted. A pending adjustment is applied to the next payout for that publisher and project; the original amount is preserved in the audit trail.</p>
+        <p>Admins mark a payout <strong>paid</strong>. Paid records cannot be deleted; due records can be moved to Trash. Publishers see the same totals on <a href="/payments">My payments</a>.</p>
+      </div>
+    </div>
+
+    <div class="help-section card mb-3">
+      <div class="card-body">
+        <h2 id="rechecks">Recrawl review</h2>
+        <p>Scheduled recrawls compare the current state of every backlink with its last check. Lost links, recovered links and changed anchors or attributes are queued here.</p>
+        <ul>
+          <li><strong>Send to publisher</strong> — the issue appears in the publisher portal with an in-app message.</li>
+          <li><strong>Replacement</strong> — the publisher supplies a new source URL; it is checked automatically and returns to the admin queue.</li>
+          <li><strong>Deduct</strong> — a negative adjustment is queued for the next payout.</li>
+          <li><strong>Waive</strong> — close the issue without a deduction.</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="help-section card mb-3">
+      <div class="card-body">
+        <h2 id="trash">Undo and Trash</h2>
+        <p>Projects, pages, submissions, backlinks and due payments are soft-deleted. They move to <a href="/trash">Trash</a> instead of disappearing, and an admin can restore them.</p>
+        <p>Deleting a page moves it to Trash together with its planned backlinks; verified, submitted or paid backlinks keep their stored URL and history.</p>
+        <p>Deleting a submission also hides its rows from verification and payments. Restoring brings the rows back together. Permanent deletion is available from Trash after a second confirmation.</p>
+        <p>An undone page import moves the batch and the pages it created to Trash together; the batch can be restored from Trash, which brings the pages back.</p>
+      </div>
+    </div>
+
+    <div class="help-section card mb-3">
+      <div class="card-body">
+        <h2 id="dates">Dates and deadlines</h2>
+        <p>Lists support <strong>Last 7 / 30 / 90 days</strong>, <strong>This month</strong> and a custom range. Submission dates are always visible, and admins can set a deadline on any submission.</p>
+        <p>Deadline badges show <strong>Overdue</strong>, <strong>Due soon</strong> (within three days) or <strong>On track</strong>. The Overview lists open deadlines and gained/lost counts for the selected range.</p>
+      </div>
+    </div>
+
+    <div class="help-section card">
+      <div class="card-body">
+        <h2 id="faq">FAQ</h2>
+        <h3>A link is marked missing but I can see it in my browser.</h3>
+        <p>The check uses the server-visible HTML, not a browser. Links injected by JavaScript, hidden behind a login, or served differently by geo/CDN rules may not be visible. Ask the admin to re-check after the page is updated.</p>
+        <h3>Can I edit an approved submission?</h3>
+        <p>No. Approved submissions are locked because payment has been calculated. Upload a new submission for additional links.</p>
+        <h3>Why is my payment less than links × rate?</h3>
+        <p>A recrawl adjustment was applied. Open the payment to see the adjustment total and reason, or check Recrawl review.</p>
+        <h3>How do I change the project I am looking at?</h3>
+        <p>Use the project selector in the sidebar. It persists across all menus until you choose another project or All projects.</p>
+        <h3>Is my data exported safely?</h3>
+        <p>CSV exports neutralise spreadsheet formulas so a malicious cell cannot run in Excel. Sessions, CSRF protection, Argon2id password hashing and SSRF protections remain enabled.</p>
+        <p class="mt-4 mb-0"><a class="btn btn-sm btn-outline-brand" href="/dashboard">Back to overview</a></p>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

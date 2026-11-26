@@ -1,0 +1,177 @@
+{% extends "base.html" %}
+{% import "macros.html" as ui with context %}
+{% block header_actions %}
+<a class="btn btn-sm btn-outline-brand" href="/payments/export.csv">Export CSV</a>
+{% endblock %}
+
+{% block content %}
+<div class="stat-grid">
+  <div class="stat is-danger">
+    <div class="label">Due now</div>
+    <div class="value">{{ totals.due|money }}</div>
+    <div class="meta">Approved, not marked paid</div>
+  </div>
+  <div class="stat is-success">
+    <div class="label">Paid</div>
+    <div class="value">{{ totals.paid|money }}</div>
+    <div class="meta">In the selected range</div>
+  </div>
+  <div class="stat">
+    <div class="label">Approved links</div>
+    <div class="value">{{ totals.count }}</div>
+    <div class="meta">{{ totals.payouts }} payout(s)</div>
+  </div>
+  <div class="stat is-info">
+    <div class="label">Total value</div>
+    <div class="value">{{ totals.total|money }}</div>
+    <div class="meta">Due + paid</div>
+  </div>
+  <div class="stat is-warning">
+    <div class="label">Adjustments</div>
+    <div class="value">{{ totals.adjustments|money }}</div>
+    <div class="meta">Applied in this range</div>
+  </div>
+</div>
+
+<form class="filter-bar" method="get" action="/payouts" data-filter-form>
+  <div class="date-filter">
+    <div>
+      <label class="form-label" for="q">Search</label>
+      <input class="form-control form-control-sm" type="search" id="q" name="q" value="{{ q }}" placeholder="Publisher, project, period, # or status">
+    </div>
+    <div>
+      <label class="form-label" for="status">Status</label>
+      <select class="form-select form-select-sm" id="status" name="status">
+        <option value="">All</option>
+        <option value="due" {{ 'selected' if status == 'due' }}>Due</option>
+        <option value="awaiting_acceptance" {{ 'selected' if status == 'awaiting_acceptance' }}>Awaiting acceptance</option>
+        <option value="disputed" {{ 'selected' if status == 'disputed' }}>Disputed</option>
+        <option value="paid" {{ 'selected' if status == 'paid' }}>Paid</option>
+      </select>
+    </div>
+    <div>
+      <label class="form-label" for="user_id">Publisher</label>
+      <select class="form-select form-select-sm" id="user_id" name="user_id">
+        <option value="">All publishers</option>
+        {% for id, account in users.items() %}
+        <option value="{{ id }}" {{ 'selected' if selected_user == id }}>{{ account.display_name or account.username }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div>
+      <label class="form-label" for="submission_id">Submission</label>
+      <select class="form-select form-select-sm" id="submission_id" name="submission_id">
+        <option value="">All submissions</option>
+        {% for item in submissions %}
+        <option value="{{ item.id }}" {{ 'selected' if selected_submission == item.id }}>#{{ item.id }} · {{ item.period_label }} · {{ item.project.name if item.project else "" }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div>
+      <label class="form-label" for="range">Created</label>
+      <select class="form-select form-select-sm" id="range" name="range" data-date-preset>
+        <option value="" {{ 'selected' if not preset }}>All time</option>
+        <option value="7d" {{ 'selected' if preset == '7d' }}>Last 7 days</option>
+        <option value="30d" {{ 'selected' if preset == '30d' }}>Last 30 days</option>
+        <option value="90d" {{ 'selected' if preset == '90d' }}>Last 90 days</option>
+        <option value="month" {{ 'selected' if preset == 'month' }}>This month</option>
+        <option value="custom" {{ 'selected' if preset == 'custom' }}>Custom range</option>
+      </select>
+    </div>
+    <div data-custom-date>
+      <label class="form-label" for="start_date">From</label>
+      <input class="form-control form-control-sm" type="date" id="start_date" name="start_date" value="{{ start_date }}">
+    </div>
+    <div data-custom-date>
+      <label class="form-label" for="end_date">To</label>
+      <input class="form-control form-control-sm" type="date" id="end_date" name="end_date" value="{{ end_date }}">
+    </div>
+  </div>
+</form>
+
+{% if adjustments %}
+<div class="card mb-3">
+  <div class="card-header">Queued adjustments</div>
+  <div class="table-wrap">
+    <table class="table mb-0">
+      <thead><tr><th>Publisher</th><th>Project</th><th>Reason</th><th class="text-end">Amount</th><th>Queued</th></tr></thead>
+      <tbody>
+        {% for adjustment in adjustments %}
+        <tr>
+          <td>{{ adjustment.user.username if adjustment.user else "—" }}</td>
+          <td>{{ adjustment.project.name if adjustment.project else "—" }}</td>
+          <td class="hint">{{ adjustment.reason or "Adjustment" }}</td>
+          <td class="text-end {{ 'diff-remove' if adjustment.amount < 0 else 'diff-add' }}">{{ adjustment.amount|money }}</td>
+          <td class="hint">{{ adjustment.created_at|date }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+
+<!-- filter:fragment:start -->
+<div data-filter-results aria-live="polite">
+<div class="page-toolbar">
+  <div class="hint"><strong data-result-count>{{ page.total }}</strong> payment{{ '' if page.total == 1 else 's' }} · {{ label }}</div>
+</div>
+
+<div class="card">
+  <div class="table-wrap">
+    <table class="table table-hover mb-0">
+      <thead>
+        <tr>
+          <th>#</th><th>Publisher</th><th>Project</th><th>Submission</th><th>Period</th>
+          <th class="text-end">Links</th><th class="text-end">Rate</th>
+          <th class="text-end">Adjustment</th><th class="text-end">Amount</th>
+          <th>Status</th><th>Created</th><th>Paid</th><th class="text-end">Action</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for payout in page.items %}
+        <tr>
+          <td>#{{ payout.id }}</td>
+          <td>{{ payout.user.username if payout.user else "—" }}</td>
+          <td>{{ payout.project.name if payout.project else "—" }}</td>
+          <td>{% if payout.submission_id %}<a href="/submissions/{{ payout.submission_id }}">#{{ payout.submission_id }}</a>{% else %}—{% endif %}</td>
+          <td>{{ payout.period_label }}</td>
+          <td class="text-end">{{ payout.link_count }}</td>
+          <td class="text-end">{{ payout.rate|money }}</td>
+          <td class="text-end {{ 'diff-remove' if (payout.adjustment_total or 0) < 0 else 'diff-add' if payout.adjustment_total else '' }}">{{ (payout.adjustment_total or 0)|money }}</td>
+          <td class="text-end fw-semibold">{{ payout.amount|money }}</td>
+          <td><span class="badge {{ 'badge-success' if payout.status in ('paid','accepted') else 'badge-attention' if payout.status == 'disputed' else 'badge-pending' }}">{{ payout.status|replace('_',' ')|title }}</span></td>
+          <td class="hint nowrap">{{ payout.created_at|dt("%d %b %Y") }}</td>
+          <td class="hint nowrap">{{ payout.paid_at|dt("%d %b %Y") if payout.paid_at else "—" }}</td>
+          <td class="text-end nowrap">
+            {% if payout.status == 'due' %}
+            <form method="post" action="/payouts/{{ payout.id }}/pay" class="d-inline">
+              {{ ui.csrf_field() }}
+              <button class="btn btn-xs btn-brand" type="submit">Mark paid</button>
+            </form>
+            <form method="post" action="/payouts/{{ payout.id }}/delete" class="d-inline" data-confirm="Move this payment to Trash?">
+              {{ ui.csrf_field() }}
+              <button class="btn btn-xs btn-outline-danger" type="submit">Delete</button>
+            </form>
+            {% elif payout.status == 'awaiting_acceptance' or payout.status == 'disputed' %}
+            <form method="post" action="/payouts/{{ payout.id }}/undo-pay" class="d-inline">
+              {{ ui.csrf_field() }}
+              <button class="btn btn-xs btn-outline-danger" type="submit">Undo mark-paid</button>
+            </form>
+            {% if payout.dispute_message %}
+            <div class="hint mt-1">Feedback: {{ payout.dispute_message }}</div>
+            {% endif %}
+            {% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="13">{{ ui.empty_state("No payments", "Approving a submission with verified links creates a payment here.") }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{{ ui.pagination(page) }}
+</div>
+<!-- filter:fragment:end -->
+{% endblock %}
