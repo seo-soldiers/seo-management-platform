@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% import "macros.html" as ui with context %}
+{% block header_actions %}
+<a class="btn btn-sm btn-outline-brand" href="/exports/redirects.xlsx{% if selected_project_id %}?project_id={{ selected_project_id }}{% endif %}">Export XLSX</a>
+{% endblock %}
+
+{% block content %}
+<div class="filter-bar">
+  <form method="get" action="/redirects" data-filter-form>
+    {{ ui.project_select(projects, selected_project_id) }}
+    <a class="btn btn-sm btn-outline-secondary" href="/redirects">Reset</a>
+  </form>
+</div>
+
+<!-- filter:fragment:start -->
+<div data-filter-results aria-live="polite">
+<div class="card">
+  <div class="card-header">
+    Redirecting URLs
+    <span class="hint">{{ page.total }} result{{ '' if page.total == 1 else 's' }}</span>
+  </div>
+  <div class="table-wrap">
+    <table class="table table-hover mb-0">
+      <thead>
+        <tr><th>Original URL</th><th>Final URL</th><th>Final status</th><th class="text-end">Hops</th><th>Chain</th><th class="text-end">Checked</th></tr>
+      </thead>
+      <tbody>
+        {% for result in page.items %}
+        <tr>
+          <td class="url-cell"><span class="url">{{ result.url|truncate_url(52) }}</span></td>
+          <td class="url-cell"><a class="url" href="{{ result.final_url or '#' }}" target="_blank" rel="noopener noreferrer">{{ result.final_url|truncate_url(52) if result.final_url else '—' }}</a></td>
+          <td>{{ ui.http_badge(result.http_status, result.error_category) }}</td>
+          <td class="text-end">{{ result.redirect_hops }}</td>
+          <td>
+            {% if result.redirect_chain %}
+            <details class="evidence">
+              <summary class="hint">View chain</summary>
+              <ol class="mb-0 ps-3">
+                {% for hop in result.redirect_chain %}
+                <li class="mono">{{ hop.status }} {{ hop.url }} → {{ hop.location or '?' }}</li>
+                {% endfor %}
+              </ol>
+            </details>
+            {% else %}<span class="hint">—</span>{% endif %}
+          </td>
+          <td class="text-end nowrap hint">{{ result.checked_at|dt }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="6">{{ ui.empty_state("No redirects", "Redirects are detected on the latest check per URL for each project.", "/http-checker", "Open HTTP checker") }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{{ ui.pagination(page) }}
+</div>
+<!-- filter:fragment:end -->
+{% endblock %}

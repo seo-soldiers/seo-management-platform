@@ -1,0 +1,205 @@
+{% extends "base.html" %}
+{% import "macros.html" as ui with context %}
+{% block header_actions %}
+<a class="btn btn-sm btn-outline-secondary" href="/seo-reports">Back to Projects</a>
+<a class="btn btn-sm btn-outline-secondary" href="/seo-reports/projects/{{ project.id }}/pages/export?fmt=csv">Download CSV</a>
+<button class="btn btn-sm btn-outline-secondary" type="button" id="copyPagesSheetBtn">Copy Google Sheet format</button>
+<button class="btn btn-sm btn-outline-danger" type="submit" form="pagesBulkForm" id="deleteSelectedPagesBtn" disabled>Delete Selected</button>
+<form method="post" action="/seo-reports/projects/{{ project.id }}/pages/sync" class="d-inline">
+  {{ ui.csrf_field() }}
+  <button class="btn btn-sm btn-brand" type="submit">Sync Sitemap</button>
+</form>
+{% endblock %}
+{% block content %}
+<div class="row g-3 mb-3">
+  <div class="col-sm-6 col-xl-3">
+    <div class="card h-100"><div class="card-body py-3 d-flex align-items-center justify-content-between gap-2">
+      <div>
+        <div class="hint mb-1">Total Pages</div>
+        <div class="fs-4 fw-semibold">{{ counts.total }}</div>
+      </div>
+      <button class="btn btn-sm btn-outline-brand" type="button" data-bs-toggle="modal" data-bs-target="#countDetailsModal">View details</button>
+    </div></div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-header">
+    <div>
+      <span class="fw-semibold">Sitemap / Pages</span>
+      <div class="hint mb-0">{{ project.name }}{% if project.website_url %} · {{ project.website_url }}{% endif %}</div>
+    </div>
+  </div>
+  <div class="card-body border-bottom bg-light-subtle">
+    <div class="row g-2 align-items-end">
+      <div class="col-12 col-sm-6 col-lg-3">
+        <label class="form-label mb-1 small fw-semibold" for="pageDateFilter">Last modified (sitemap)</label>
+        <select id="pageDateFilter" class="form-select form-select-sm">
+          <option value="all">All time</option>
+          <option value="today">Today</option>
+          <option value="yesterday">Yesterday</option>
+          <option value="7d">Last 7 days</option>
+          <option value="30d">Last 1 month</option>
+          <option value="custom">Custom</option>
+        </select>
+      </div>
+      <div class="col-6 col-sm-3 col-lg-2 d-none" id="pageDateFromWrap">
+        <label class="form-label mb-1 small fw-semibold" for="pageDateFrom">From</label>
+        <input type="date" id="pageDateFrom" class="form-control form-control-sm">
+      </div>
+      <div class="col-6 col-sm-3 col-lg-2 d-none" id="pageDateToWrap">
+        <label class="form-label mb-1 small fw-semibold" for="pageDateTo">To</label>
+        <input type="date" id="pageDateTo" class="form-control form-control-sm">
+      </div>
+      <div class="col-12 col-sm-6 col-lg-2">
+        <label class="form-label mb-1 small fw-semibold" for="pageTypeFilter">Type</label>
+        <select id="pageTypeFilter" class="form-select form-select-sm">
+          <option value="">All Types</option>
+          {% for g in groups %}
+          <option value="{{ g.label|e }}">{{ g.label }} ({{ g.count }})</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-12 col-sm-6 col-lg-2">
+        <label class="form-label mb-1 small fw-semibold" for="pageStatusFilter">Status</label>
+        <select id="pageStatusFilter" class="form-select form-select-sm">
+          <option value="">All Statuses</option>
+          <option value="2xx">2xx Success</option>
+          <option value="3xx">3xx Redirect</option>
+          <option value="4xx">4xx Client Error</option>
+          <option value="404">404 Not Found</option>
+          <option value="5xx">5xx Server Error</option>
+          <option value="error">No Response / Error</option>
+        </select>
+      </div>
+      <div class="col-12 col-sm-6 col-lg-3">
+        <label class="form-label mb-1 small fw-semibold" for="pageSearch">Search</label>
+        <input type="search" id="pageSearch" class="form-control form-control-sm" placeholder="Search by URL or type...">
+      </div>
+    </div>
+    {% if status_groups %}
+    <div class="d-flex flex-wrap gap-2 mt-3 align-items-center">
+      <span class="small text-muted fw-semibold">Status:</span>
+      {% for s in status_groups %}
+      <button type="button" class="btn btn-sm btn-outline-secondary js-status-filter" data-status="{{ s.label if s.label != 'No Response' else 'error' }}">
+        {{ s.label }} <span class="badge text-bg-secondary ms-1">{{ s.count }}</span>
+      </button>
+      {% endfor %}
+    </div>
+    {% endif %}
+  </div>
+  <div class="card-body p-0">
+    <form method="post" action="/seo-reports/projects/{{ project.id }}/pages/delete" id="pagesBulkForm">
+      {{ ui.csrf_field() }}
+      <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0" id="pagesTable">
+          <thead>
+            <tr>
+              <th style="width:40px;"><input class="form-check-input" type="checkbox" id="selectAllPages" aria-label="Select all pages"></th>
+              <th>URL</th>
+              <th>Type</th>
+              <th>Status</th>
+              <th>Source</th>
+              <th>Last Modified</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for p in pages %}
+            {% set sc = p.http_status %}
+            <tr class="page-row" data-type="{{ (p.source or '')|e }}" data-sitemap-lastmod="{{ p.sitemap_lastmod.strftime('%Y-%m-%d') if p.sitemap_lastmod else '' }}" data-status="{{ sc if sc is not none else '' }}">
+              <td><input class="form-check-input page-select" type="checkbox" name="page_ids" value="{{ p.id }}" aria-label="Select page"></td>
+              <td><a href="{{ p.url }}" target="_blank" rel="noopener">{{ p.url }}</a></td>
+              <td><span class="badge text-bg-secondary">{{ p.source or p.page_type|replace('_', ' ')|title }}</span></td>
+              <td>
+                {% if sc is none %}
+                  <span class="badge text-bg-secondary">—</span>
+                {% elif sc >= 200 and sc < 300 %}
+                  <span class="badge text-bg-success">{{ sc }}</span>
+                {% elif sc >= 300 and sc < 400 %}
+                  <span class="badge text-bg-info">{{ sc }}</span>
+                {% elif sc == 404 %}
+                  <span class="badge text-bg-warning">404</span>
+                {% elif sc >= 400 and sc < 500 %}
+                  <span class="badge text-bg-warning">{{ sc }}</span>
+                {% elif sc >= 500 %}
+                  <span class="badge text-bg-danger">{{ sc }}</span>
+                {% else %}
+                  <span class="badge text-bg-secondary">{{ sc }}</span>
+                {% endif %}
+              </td>
+              <td>Sitemap</td>
+              <td>{{ p.sitemap_lastmod.strftime('%Y-%m-%d %H:%M') if p.sitemap_lastmod else '—' }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </form>
+    <div id="noPageResults" class="p-4 d-none">
+      <p class="mb-0 hint">No pages match your search.</p>
+    </div>
+    {% if not pages %}
+    <div class="p-4">
+      <p class="mb-2 fw-semibold">No pages synced yet.</p>
+      <p class="hint mb-3">Click <strong>Sync Sitemap</strong> to auto-fetch sitemap/robots and discover pages for this project.</p>
+      <form method="post" action="/seo-reports/projects/{{ project.id }}/pages/sync" class="d-inline">
+        {{ ui.csrf_field() }}
+        <button class="btn btn-brand" type="submit">Sync Sitemap</button>
+      </form>
+    </div>
+    {% endif %}
+  </div>
+</div>
+
+<div class="modal fade" id="countDetailsModal" tabindex="-1" aria-labelledby="countDetailsModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="countDetailsModalLabel">Page Count Details</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body p-0">
+        <div class="table-responsive">
+          <table class="table table-sm mb-0 align-middle">
+            <thead><tr><th>Type</th><th class="text-end">Count</th></tr></thead>
+            <tbody>
+              <tr><td class="fw-semibold">Total Pages</td><td class="text-end fw-semibold">{{ counts.total }}</td></tr>
+              {% for g in groups %}
+              <tr><td>{{ g.label }}</td><td class="text-end">{{ g.count }}</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        <div class="px-3 pt-3 pb-1 fw-semibold small text-muted">Status Counts</div>
+        <div class="table-responsive">
+          <table class="table table-sm mb-0 align-middle">
+            <thead><tr><th>Status</th><th class="text-end">Count</th></tr></thead>
+            <tbody>
+              {% for s in status_groups %}
+              <tr>
+                <td>
+                  <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none js-status-filter" data-status="{{ s.label if s.label != 'No Response' else 'error' }}" data-bs-dismiss="modal">
+                    {{ s.label }}
+                  </button>
+                </td>
+                <td class="text-end">{{ s.count }}</td>
+              </tr>
+              {% endfor %}
+              {% if not status_groups %}
+              <tr><td colspan="2" class="p-3 hint">No status data yet. Click Sync Sitemap.</td></tr>
+              {% endif %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Close</button>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/js/seo-reports.js?v=48"></script>
+{% endblock %}

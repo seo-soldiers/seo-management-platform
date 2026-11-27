@@ -1,0 +1,172 @@
+{% extends "base.html" %}
+{% import "macros.html" as ui with context %}
+{% block header_actions %}
+<a class="btn btn-sm btn-outline-brand" href="/placements/export/xlsx?project_id={{ selected_project_id or '' }}">Export placements</a>
+{% endblock %}
+
+{% block content %}
+<div class="stat-grid" style="grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; margin-bottom: 16px;">
+  <div class="stat"><div class="label">Placements</div><div class="value">{{ counts.total }}</div><div class="meta">In current filter</div></div>
+  <div class="stat is-success"><div class="label">Verified</div><div class="value">{{ counts.verified }}</div><div class="meta">Includes nofollow/sponsored/UGC</div></div>
+  <div class="stat is-danger"><div class="label">Missing</div><div class="value">{{ counts.missing }}</div><div class="meta">Confirmed problems</div></div>
+  <div class="stat is-warning"><div class="label">Attention</div><div class="value">{{ counts.attention }}</div><div class="meta">Needs review</div></div>
+  <div class="stat is-info"><div class="label">Needs source</div><div class="value">{{ counts.missing_source }}</div><div class="meta">Source URL missing</div></div>
+</div>
+
+<div class="filter-bar">
+  <form method="get" action="/backlink-checker" data-filter-form>
+    {{ ui.project_select(projects, selected_project_id) }}
+    <div>
+      <label class="form-label" for="category">Category</label>
+      <select class="form-select form-select-sm" id="category" name="category">
+        <option value="">All categories</option>
+        <option value="verified" {{ 'selected' if category == 'verified' }}>Verified</option>
+        <option value="problem" {{ 'selected' if category == 'problem' }}>Confirmed problems</option>
+        <option value="attention" {{ 'selected' if category == 'attention' }}>Needs attention</option>
+        <option value="pending" {{ 'selected' if category == 'pending' }}>Pending</option>
+        <option value="missing_source" {{ 'selected' if category == 'missing_source' }}>Needs Source URL</option>
+      </select>
+    </div>
+    <div>
+      <label class="form-label" for="status">Exact status</label>
+      <select class="form-select form-select-sm" id="status" name="status">
+        <option value="">Any status</option>
+        {% for option in statuses %}
+        <option value="{{ option }}" {{ 'selected' if status == option }}>{{ option }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div>
+      <label class="form-label" for="q">Search</label>
+      <input class="form-control form-control-sm" id="q" name="q" value="{{ q }}" placeholder="URL or anchor">
+    </div>
+    <a class="btn btn-sm btn-outline-secondary" href="/backlink-checker">Reset</a>
+  </form>
+</div>
+
+<!-- filter:fragment:start -->
+<div data-filter-results aria-live="polite">
+  <div class="card mb-3">
+    <div class="card-header">
+      Placements
+      <span class="hint">{{ page.total }} matched</span>
+    </div>
+    <div class="table-wrap table-wrap-wide">
+      <table class="table table-hover table-full mb-0">
+        <thead>
+          <tr>
+            <th style="min-width:220px">Target</th>
+            <th style="min-width:220px">Source</th>
+            <th style="min-width:160px">Expected anchor</th>
+            <th style="min-width:160px">Actual anchor</th>
+            <th style="min-width:150px">Status</th>
+            <th class="text-end" style="min-width:140px">Checked</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for placement in page.items %}
+          <tr>
+            <td class="url-cell">
+              <a class="url" href="/placements/{{ placement.id }}" title="{{ placement.target_url }}">{{ placement.target_url|truncate_url(56) }}</a>
+              {% if placement.target_http_status %}<span class="meta">target HTTP {{ placement.target_http_status }}</span>{% endif %}
+            </td>
+            <td class="url-cell">
+              {% if placement.source_page_url %}
+              <span class="url" title="{{ placement.source_page_url }}">{{ placement.source_page_url|truncate_url(56) }}</span>
+              {% else %}
+              <span class="badge badge-pending">Needs Source URL</span>
+              {% endif %}
+            </td>
+            <td class="text-break">{{ placement.expected_anchor_text|truncate_url(36) if placement.expected_anchor_text else "—" }}</td>
+            <td class="text-break">{{ placement.actual_anchor_text|truncate_url(36) if placement.actual_anchor_text else "—" }}</td>
+            <td>{{ ui.status_badge(placement.verification_status) }}</td>
+            <td class="text-end nowrap hint">{{ placement.last_checked_at|dt if placement.last_checked_at else "Never" }}</td>
+          </tr>
+          {% else %}
+          <tr><td colspan="6">{{ ui.empty_state("No placements match", "Adjust the filters, import a workbook, or add placements to a project.", "/imports", "Import workbook") }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <div class="card-body pt-2">{{ ui.pagination(page) }}</div>
+  </div>
+</div>
+<!-- filter:fragment:end -->
+
+<div class="row g-3">
+  <div class="col-12 col-xl-6">
+    <div class="card h-100">
+      <div class="card-header">Run verification</div>
+      <div class="card-body">
+        <form method="post" action="/backlink-checker/start" data-once>
+          {{ ui.csrf_field() }}
+          <div class="row g-2">
+            <div class="col-md-6">
+              <label class="form-label" for="start_project_id">Project</label>
+              <select class="form-select" id="start_project_id" name="project_id">
+                <option value="">All projects</option>
+                {% for project in projects %}
+                <option value="{{ project.id }}" {{ 'selected' if selected_project_id == project.id }}>{{ project.name }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="col-md-6">
+              <label class="form-label" for="scope">Scope</label>
+              <select class="form-select" id="scope" name="scope">
+                <option value="with_source">All placements with a source URL</option>
+                <option value="all">All active placements</option>
+                <option value="pending">Pending only</option>
+                <option value="missing">Currently missing only</option>
+                <option value="attention">Needs attention only</option>
+              </select>
+            </div>
+          </div>
+          <div class="help-block mb-2">Placements without a source URL are skipped and remain "Needs Source URL".</div>
+          <div class="row g-2 mb-2">
+            <div class="col-md-6">
+              <label class="form-label" for="anchor_mode">Anchor matching</label>
+              <select class="form-select" id="anchor_mode" name="anchor_mode">
+                <option value="strict">Strict - exact text (whitespace normalized)</option>
+                <option value="relaxed">Relaxed - case-insensitive</option>
+              </select>
+            </div>
+            <div class="col-md-6">
+              <label class="form-label" for="label">Label</label>
+              <input class="form-control" id="label" name="label" placeholder="October verification">
+            </div>
+          </div>
+          <div class="form-check mb-3">
+            <input class="form-check-input" type="checkbox" id="check_target" name="check_target" checked>
+            <label class="form-check-label" for="check_target">Also check target page status</label>
+          </div>
+          <button class="btn btn-brand" type="submit">Start verification</button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-12 col-xl-6">
+    <div class="card h-100">
+      <div class="card-header">Recent verification runs</div>
+      <div class="table-wrap">
+        <table class="table mb-0">
+          <tbody>
+            {% for run in runs %}
+            <tr>
+              <td>
+                <a href="/backlink-checker/runs/{{ run.id }}">{{ run.label|truncate_url(38) }}</a>
+                <div class="hint">{{ run.checked_count }}/{{ run.total_placements }} checked</div>
+              </td>
+              <td>{{ ui.run_badge(run.status) }}</td>
+              <td class="text-end nowrap hint">{{ run.created_at|dt }}</td>
+            </tr>
+            {% else %}
+            <tr><td class="hint">No verification runs yet.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

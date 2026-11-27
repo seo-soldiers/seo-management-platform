@@ -1,0 +1,234 @@
+{% extends "base.html" %}
+{% import "macros.html" as ui with context %}
+{% block header_actions %}
+{% if selected_project %}
+<a class="btn btn-sm btn-outline-secondary" href="/seo-reports/impressions/export?project_id={{ selected_project.id }}&fmt=csv">Download CSV</a>
+{% endif %}
+<button class="btn btn-sm btn-outline-secondary" type="button" id="copyImpressionsSheetBtn">Copy Google Sheet format</button>
+<button class="btn btn-sm btn-brand" type="button" data-bs-toggle="modal" data-bs-target="#impressionModal">Add Impression</button>
+{% endblock %}
+{% block content %}
+<div class="card mb-3">
+  <div class="card-body">
+    <div class="row g-2 align-items-end">
+      <div class="col-12 col-md-4">
+        <label class="form-label mb-1 small fw-semibold" for="projectSelect">Project</label>
+        <select id="projectSelect" class="form-select form-select-sm">
+          {% for p in projects %}
+          <option value="{{ p.id }}" {% if selected_project and p.id == selected_project.id %}selected{% endif %}>{{ p.name }}</option>
+          {% endfor %}
+          {% if not projects %}
+          <option value="">No projects</option>
+          {% endif %}
+        </select>
+      </div>
+      <div class="col-12 col-md-8">
+        <div class="hint mb-0">Track daily SEO impressions manually. Add a date and impression count to see trend and % change.</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+{% if selected_project %}
+{% set latest = entries[0].row.impressions if entries else 0 %}
+{% set prev_change = entries[0].change if entries and entries[0].change is not none else None %}
+<div class="row g-3 mb-3">
+  <div class="col-sm-6 col-xl">
+    <div class="card h-100"><div class="card-body py-3">
+      <div class="hint mb-1">Project</div>
+      <div class="fw-semibold">{{ selected_project.name }}</div>
+    </div></div>
+  </div>
+  <div class="col-sm-6 col-xl">
+    <div class="card h-100"><div class="card-body py-3">
+      <div class="hint mb-1">Latest Impressions</div>
+      <div class="fs-4 fw-semibold">{{ "{:,}".format(latest) }}</div>
+    </div></div>
+  </div>
+  <div class="col-sm-6 col-xl">
+    <div class="card h-100"><div class="card-body py-3">
+      <div class="hint mb-1">Change vs Previous</div>
+      {% if prev_change is none %}
+        <div class="fs-4 fw-semibold text-muted">—</div>
+      {% elif prev_change >= 0 %}
+        <div class="fs-4 fw-semibold text-success">+{{ prev_change }}%</div>
+      {% else %}
+        <div class="fs-4 fw-semibold text-danger">{{ prev_change }}%</div>
+      {% endif %}
+    </div></div>
+  </div>
+  <div class="col-sm-6 col-xl">
+    <div class="card h-100 border-success border-2"><div class="card-body py-3">
+      <div class="hint mb-1">Best Day</div>
+      <div class="fs-4 fw-semibold text-success">{{ "{:,}".format(analysis.best) }}</div>
+      <div class="hint mb-0">{{ analysis.best_date or '—' }}</div>
+    </div></div>
+  </div>
+  <div class="col-sm-6 col-xl">
+    <div class="card h-100 border-primary border-2"><div class="card-body py-3">
+      <div class="hint mb-1">Overall Growth</div>
+      {% if analysis.growth is none %}
+        <div class="fs-4 fw-semibold text-muted">—</div>
+      {% elif analysis.growth >= 0 %}
+        <div class="fs-4 fw-semibold text-primary">+{{ analysis.growth }}%</div>
+      {% else %}
+        <div class="fs-4 fw-semibold text-danger">{{ analysis.growth }}%</div>
+      {% endif %}
+      <div class="hint mb-0">First vs latest entry</div>
+    </div></div>
+  </div>
+</div>
+
+<div class="card mb-3" id="impressionsChartCard">
+  <div class="card-header d-flex flex-wrap align-items-center justify-content-between gap-2">
+    <span class="fw-semibold">Impressions Trend</span>
+    <div class="d-flex flex-wrap gap-2 align-items-center">
+      <select id="impressionsRange" class="form-select form-select-sm" style="min-width:140px">
+        <option value="all">All</option>
+        <option value="7d">7 days</option>
+        <option value="30d">30 days</option>
+        <option value="3m">3 months</option>
+        <option value="custom">Custom</option>
+      </select>
+      <input type="date" id="impressionsFrom" class="form-control form-control-sm d-none" style="min-width:140px">
+      <input type="date" id="impressionsTo" class="form-control form-control-sm d-none" style="min-width:140px">
+    </div>
+  </div>
+  <div class="card-body">
+    {% if chart_labels %}
+    <canvas id="impressionsChart" height="90"></canvas>
+    {% else %}
+    <p class="hint mb-0">No impression data yet. Click <strong>Add Impression</strong> to start tracking.</p>
+    {% endif %}
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-header fw-semibold">Impression Entries</div>
+  <div class="card-body p-0">
+    <div class="table-responsive">
+      <table class="table table-hover align-middle mb-0" id="impressionsTable">
+        <thead>
+          <tr>
+            <th>Date</th>
+            <th>Impressions</th>
+            <th>% Change</th>
+            <th class="text-end">Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for e in entries %}
+          {% set r = e.row %}
+          <tr>
+            <td>{{ r.date.strftime('%d-%b-%Y') }}</td>
+            <td class="fw-semibold">{{ "{:,}".format(r.impressions) }}</td>
+            <td>
+              {% if e.change is none %}
+                <span class="text-muted">—</span>
+              {% elif e.change >= 0 %}
+                <span class="text-success fw-semibold">▲ +{{ e.change }}%</span>
+              {% else %}
+                <span class="text-danger fw-semibold">▼ {{ e.change }}%</span>
+              {% endif %}
+            </td>
+            <td class="text-end">
+              <div class="d-inline-flex gap-1">
+                <button class="btn btn-sm btn-outline-secondary js-edit-impression" type="button"
+                        data-bs-toggle="modal" data-bs-target="#impressionModal"
+                        data-id="{{ r.id }}" data-project="{{ r.project_id }}" data-date="{{ r.date.isoformat() }}" data-impressions="{{ r.impressions }}">Edit</button>
+                <form method="post" action="/seo-reports/impressions/{{ r.id }}/delete" class="d-inline js-delete-impression">
+                  {{ ui.csrf_field() }}
+                  <button class="btn btn-sm btn-outline-danger" type="submit">Delete</button>
+                </form>
+              </div>
+            </td>
+          </tr>
+          {% endfor %}
+          {% if not entries %}
+          <tr><td colspan="4" class="p-4 hint">No impressions added yet.</td></tr>
+          {% endif %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% else %}
+<div class="card"><div class="card-body"><p class="hint mb-0">No SEO report projects found. Create a project first.</p></div></div>
+{% endif %}
+
+<div class="modal fade" id="impressionModal" tabindex="-1" aria-labelledby="impressionModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-lg">
+    <div class="modal-content">
+      <form method="post" action="/seo-reports/impressions/bulk" id="impressionForm">
+        {{ ui.csrf_field() }}
+        <input type="hidden" name="project_id" id="imp_project_id_hidden" value="{{ selected_project.id if selected_project else '' }}">
+        <div class="modal-header">
+          <h5 class="modal-title" id="impressionModalLabel">Add Impressions</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <div id="impBulkSection">
+            <div class="row g-2 align-items-end mb-3">
+              <div class="col-sm-4">
+                <label class="form-label mb-1 small fw-semibold" for="imp_bulk_date">Date <span class="text-danger">*</span></label>
+                <input class="form-control form-control-sm" id="imp_bulk_date" name="date_value" type="date" required>
+              </div>
+              <div class="col-sm-8">
+                <div class="hint mb-0">Enter impressions for each project. Leave blank to skip. Existing values for that date are loaded automatically.</div>
+              </div>
+            </div>
+            <div class="table-responsive border rounded">
+              <table class="table table-sm align-middle mb-0">
+                <thead class="table-light">
+                  <tr>
+                    <th>Project</th>
+                    <th style="width:180px;">Impressions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {% for p in projects %}
+                  <tr>
+                    <td class="fw-semibold">{{ p.name }}</td>
+                    <td>
+                      <input class="form-control form-control-sm imp-bulk-input" type="number" min="0" step="1" name="impressions_{{ p.id }}" data-project-id="{{ p.id }}" placeholder="0">
+                    </td>
+                  </tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div id="impSingleSection" class="d-none">
+            <div class="mb-3">
+              <label class="form-label" for="imp_project">Project <span class="text-danger">*</span></label>
+              <select class="form-select" id="imp_project" name="project_id_single">
+                {% for p in projects %}
+                <option value="{{ p.id }}" {% if selected_project and p.id == selected_project.id %}selected{% endif %}>{{ p.name }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="mb-3">
+              <label class="form-label" for="imp_date">Date <span class="text-danger">*</span></label>
+              <input class="form-control" id="imp_date" name="date_value_single" type="date">
+            </div>
+            <div class="mb-3">
+              <label class="form-label" for="imp_count">Impressions <span class="text-danger">*</span></label>
+              <input class="form-control" id="imp_count" name="impressions_single" type="number" min="0" step="1" placeholder="e.g. 2500">
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+          <button type="submit" class="btn btn-brand" id="impSubmitBtn">Save Impressions</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script id="impressions-data" type="application/json">{{ {"labels": chart_labels, "values": chart_values, "changes": chart_changes, "dates": chart_dates, "todayImpressions": today_impressions} | tojson }}</script>
+<script src="/static/js/seo-reports.js?v=48"></script>
+{% endblock %}

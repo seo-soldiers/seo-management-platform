@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% import "macros.html" as ui with context %}
+{% block header_actions %}
+<form method="post" action="/pages/submission/cancel" class="d-inline" data-no-loading>
+  {{ ui.csrf_field() }}
+  <button class="btn btn-sm btn-outline-secondary" type="submit">Discard selection</button>
+</form>
+<form method="post" action="/pages/submission/confirm" class="d-inline">
+  {{ ui.csrf_field() }}
+  <button class="btn btn-sm btn-brand" type="submit">Create draft submission</button>
+</form>
+{% endblock %}
+
+{% block content %}
+<div class="alert alert-info">
+  <strong>Preview only.</strong> This will create a draft for {{ preview.publisher_name }}. Nothing is checked or paid until the publisher fills the rows and submits the draft.
+</div>
+
+<div class="stat-grid">
+  <div class="stat"><div class="label">Pages selected</div><div class="value">{{ preview.totals.pages }}</div><div class="meta">{{ preview.project_name }}</div></div>
+  <div class="stat is-success"><div class="label">Publisher</div><div class="value fs-4">{{ preview.publisher_name }}</div><div class="meta">{{ preview.period_label }}</div></div>
+  <div class="stat is-info"><div class="label">Placements per target</div><div class="value">{{ preview.placements_per_target }}</div><div class="meta">{{ preview.totals.placements }} planned row(s)</div></div>
+  <div class="stat is-warning"><div class="label">Missing keyword</div><div class="value">{{ preview.totals.pages - preview.totals.with_keyword }}</div><div class="meta">Rows without a primary keyword</div></div>
+</div>
+
+<div class="card">
+  <div class="card-header">Planned rows</div>
+  <div class="table-wrap preview-table">
+    <table class="table table-sm mb-0">
+      <thead><tr><th>#</th><th>Page Name</th><th>Target page</th><th>Primary Keywords</th></tr></thead>
+      <tbody>
+        {% for page_row in preview.pages %}
+        <tr>
+          <td>{{ loop.index }}</td>
+          <td>{{ page_row.label or "—" }}</td>
+          <td class="page-url">{{ page_row.url }}</td>
+          <td>{{ page_row.keyword or "—" }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="card-footer">
+    {% if preview.due_at %}Deadline: {{ preview.due_at }}{% else %}No deadline set{% endif %}
+  </div>
+</div>
+{% endblock %}

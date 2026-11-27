@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% import "macros.html" as ui with context %}
+{% block header_actions %}
+<a class="btn btn-sm btn-outline-secondary" href="/seo-reports/projects/{{ project.id }}/rankings">Back to Ranking Tracking</a>
+{% endblock %}
+{% block content %}
+<div class="hint mb-3">{{ project.name }}{% if project.website_url %} · {{ project.website_url }}{% endif %}</div>
+
+<div class="card">
+  <div class="card-header fw-semibold">Overall Ranking History</div>
+  <div class="card-body p-0">
+    <div class="table-responsive">
+      <table class="table table-bordered table-sm align-middle mb-0">
+        <thead class="table-light">
+          <tr>
+            <th rowspan="2" style="min-width:260px">URL</th>
+            <th rowspan="2" style="min-width:180px">Primary Keywords</th>
+            {% for d in dates %}
+            <th colspan="2" class="text-center">Date: {{ d.strftime('%d/%m/%Y') }}</th>
+            {% endfor %}
+            {% if not dates %}
+            <th rowspan="2" class="text-center">No History</th>
+            {% endif %}
+          </tr>
+          <tr>
+            {% for d in dates %}
+            <th class="text-center" style="min-width:70px">Page</th>
+            <th class="text-center" style="min-width:80px">Position</th>
+            {% endfor %}
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in rows %}
+          {% set t = row.target %}
+          <tr>
+            <td class="small"><a href="{{ t.url }}" target="_blank" rel="noopener">{{ t.url }}</a></td>
+            <td class="fw-semibold">{{ t.keyword }}</td>
+            {% for c in row.cells %}
+              <td class="text-center">{{ c.serp_page if c.serp_page is not none else '—' }}</td>
+              <td class="text-center">
+                {% if c.position is not none %}{{ c.position }}{% else %}—{% endif %}
+                {% if c.position is none %}<div><span class="badge text-bg-warning">NR</span></div>{% endif %}
+              </td>
+            {% endfor %}
+            {% if not dates %}
+            <td class="text-center hint">—</td>
+            {% endif %}
+          </tr>
+          {% endfor %}
+          {% if not rows %}
+          <tr><td colspan="{{ 2 + (dates|length * 2 if dates else 1) }}" class="p-4 hint">No ranking targets found.</td></tr>
+          {% endif %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}

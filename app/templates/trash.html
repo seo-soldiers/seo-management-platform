@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% import "macros.html" as ui with context %}
+{% block content %}
+<div class="alert alert-info">
+  Deleted items stay here until an administrator restores or permanently removes them. Nothing is purged automatically.
+</div>
+
+<form class="filter-bar" method="get" action="/trash" data-filter-form>
+  <div class="date-filter">
+    <div>
+      <label class="form-label" for="q">Search Trash</label>
+      <input class="form-control form-control-sm" type="search" id="q" name="q" value="{{ q }}" placeholder="Item, project or deleted type">
+    </div>
+    <div>
+      <label class="form-label" for="kind">Type</label>
+      <select class="form-select form-select-sm" id="kind" name="kind">
+        <option value="">All deleted items</option>
+        {% for key, label in kinds.items() %}
+        <option value="{{ key }}" {{ 'selected' if kind == key }}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+  </div>
+</form>
+
+<!-- filter:fragment:start -->
+<div data-filter-results aria-live="polite">
+<div class="page-toolbar">
+  <div class="hint"><strong data-result-count>{{ total }}</strong> item{{ '' if total == 1 else 's' }}</div>
+</div>
+
+{% for key, rows in items.items() %}
+{% if rows %}
+<div class="card mb-3">
+  <div class="card-header">{{ kinds[key] }}</div>
+  <div class="table-wrap">
+    <table class="table mb-0">
+      <thead><tr><th>Item</th><th>Project</th><th>Deleted</th><th class="text-end">Actions</th></tr></thead>
+      <tbody>
+        {% for row in rows %}
+        <tr>
+          <td>
+            <div class="fw-semibold">{{ row.label|truncate_url(70) }}</div>
+            <div class="hint">{{ row.detail }}</div>
+          </td>
+          <td>{{ row.project or "—" }}</td>
+          <td class="hint nowrap">{{ row.deleted_at|dt("%d %b %Y, %H:%M") }}<div>{{ row.age }} day(s) ago</div></td>
+          <td class="text-end">
+            <form method="post" action="/trash/{{ row.kind }}/{{ row.id }}/restore" class="d-inline">
+              {{ ui.csrf_field() }}
+              <button class="btn btn-xs btn-outline-brand" type="submit">Restore</button>
+            </form>
+            <form method="post" action="/trash/{{ row.kind }}/{{ row.id }}/purge" class="d-inline" data-confirm="Permanently delete this item? This cannot be undone.">
+              {{ ui.csrf_field() }}
+              <input type="hidden" name="confirm" value="DELETE">
+              <button class="btn btn-xs btn-outline-danger" type="submit">Delete forever</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+{% endfor %}
+
+{% if total == 0 %}
+<div class="card"><div class="card-body">{{ ui.empty_state("Trash is empty", "Deleted projects, import batches, pages, submissions, backlinks and payments appear here.") }}</div></div>
+{% endif %}
+</div>
+<!-- filter:fragment:end -->
+{% endblock %}

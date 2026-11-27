@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% import "macros.html" as ui with context %}
+{% block content %}
+<div class="row g-3">
+  <div class="col-lg-8">
+    <div class="card mb-3">
+      <div class="card-header">
+        Runtime configuration
+        <span class="badge {{ 'badge-success' if database_ok else 'badge-problem' }}">{{ 'Database reachable' if database_ok else 'Database unavailable' }}</span>
+      </div>
+      <div class="table-wrap">
+        <table class="table mb-0">
+          <tbody>
+            {% for label, value in config.items() %}
+            <tr><th style="width:44%">{{ label }}</th><td class="mono">{{ value }}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <div class="card-footer">
+        Secrets are never rendered in full. Change configuration through environment variables and restart the services.
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">Data volumes</div>
+      <div class="table-wrap">
+        <table class="table mb-0">
+          <tbody>
+            <tr><th>Projects</th><td class="text-end">{{ counts.projects }}</td><td class="text-end"><a class="btn btn-xs btn-outline-brand" href="/projects">Open</a></td></tr>
+            <tr><th>Target pages</th><td class="text-end">{{ counts.targets }}</td><td class="text-end"><a class="btn btn-xs btn-outline-brand" href="/projects">Open</a></td></tr>
+            <tr><th>Backlink placements</th><td class="text-end">{{ counts.placements }}</td><td class="text-end"><a class="btn btn-xs btn-outline-brand" href="/placements">Open</a></td></tr>
+            <tr><th>HTTP check runs</th><td class="text-end">{{ counts.http_runs }}</td><td class="text-end"><a class="btn btn-xs btn-outline-brand" href="/history?kind=http">Open</a></td></tr>
+            <tr><th>Crawl runs</th><td class="text-end">{{ counts.crawl_runs }}</td><td class="text-end"><a class="btn btn-xs btn-outline-brand" href="/history?kind=crawl">Open</a></td></tr>
+            <tr><th>Schedules</th><td class="text-end">{{ counts.schedules }}</td><td class="text-end"><a class="btn btn-xs btn-outline-brand" href="/schedules">Open</a></td></tr>
+            <tr><th>Import batches</th><td class="text-end">{{ counts.imports }}</td><td class="text-end"><a class="btn btn-xs btn-outline-brand" href="/imports">Open</a></td></tr>
+            <tr><th>Login attempt records</th><td class="text-end">{{ counts.login_attempts }}</td><td></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-4">
+    <div class="card mb-3">
+      <div class="card-header">Housekeeping</div>
+      <div class="card-body">
+        <form method="post" action="/settings/cleanup-login-attempts" data-confirm="Delete old login attempt records?">
+          {{ ui.csrf_field() }}
+          <label class="form-label" for="days">Delete login attempts older than</label>
+          <div class="input-group">
+            <input class="form-control" type="number" min="1" max="3650" id="days" name="days" value="30">
+            <span class="input-group-text">days</span>
+            <button class="btn btn-outline-brand" type="submit">Clean up</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <div class="card mb-3">
+      <div class="card-header">Security posture</div>
+      <div class="card-body">
+        <ul class="mb-0 ps-3 hint" style="line-height:1.9">
+          <li>One shared team credential; no user table or self-service signup.</li>
+          <li>Argon2id password hashing and constant-time username comparison.</li>
+          <li>CSRF validation on every state-changing request plus Origin/Referer checks.</li>
+          <li>Session rotation on login, idle timeout and credential-change invalidation.</li>
+          <li>Login rate limiting with temporary IP lockout.</li>
+          <li>SSRF protection blocks private, loopback, link-local and metadata hosts.</li>
+          <li>Production refuses to start without secrets, PostgreSQL, Redis and secure cookies.</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">Health</div>
+      <div class="card-body">
+        <p class="hint mb-2">The unauthenticated liveness endpoint reports database reachability only.</p>
+        <a class="btn btn-sm btn-outline-brand" href="/healthz" target="_blank" rel="noopener">Open /healthz</a>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

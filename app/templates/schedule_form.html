@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+{% import "macros.html" as ui with context %}
+{% set is_edit = schedule is not none %}
+
+{% block content %}
+<form method="post" action="{{ '/schedules/' ~ schedule.id ~ '/edit' if is_edit else '/schedules/new' }}" data-once class="row g-3">
+  {{ ui.csrf_field() }}
+  <div class="col-lg-8">
+    <div class="card">
+      <div class="card-header">Schedule details</div>
+      <div class="card-body">
+        <div class="row g-3">
+          <div class="col-md-6">
+            <label class="form-label" for="project_id">Project <span class="text-danger">*</span></label>
+            <select class="form-select" id="project_id" name="project_id" required>
+              {% for project in projects %}
+              <option value="{{ project.id }}" {{ 'selected' if (schedule.project_id if is_edit else selected_project_id) == project.id }}>{{ project.name }}</option>
+              {% endfor %}
+            </select>
+            <div class="help-block">One schedule per project and scan type.</div>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label" for="name">Schedule name <span class="text-danger">*</span></label>
+            <input class="form-control" id="name" name="name" required maxlength="200" value="{{ schedule.name if is_edit else '' }}" placeholder="Weekly backlink verification">
+          </div>
+
+          <div class="col-md-6">
+            <label class="form-label" for="scan_type">Scan type</label>
+            <select class="form-select" id="scan_type" name="scan_type">
+              {% for value, label in [('full', 'Full scan (HTTP + backlinks)'), ('http', 'HTTP status check'), ('backlink', 'Backlink verification'), ('crawl', 'Site crawl')] %}
+              <option value="{{ value }}" {{ 'selected' if (schedule.scan_type if is_edit else 'full') == value }}>{{ label }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label" for="frequency">Frequency</label>
+            <select class="form-select" id="frequency" name="frequency">
+              {% for value, label in [('daily', 'Daily'), ('weekly', 'Weekly'), ('monthly', 'Monthly'), ('manual', 'Manual only')] %}
+              <option value="{{ value }}" {{ 'selected' if (schedule.frequency if is_edit else 'weekly') == value }}>{{ label }}</option>
+              {% endfor %}
+            </select>
+          </div>
+
+          <div class="col-md-4">
+            <label class="form-label" for="time_of_day">Time of day</label>
+            <input class="form-control" type="time" id="time_of_day" name="time_of_day" value="{{ schedule.time_of_day if is_edit else '02:00' }}">
+          </div>
+          <div class="col-md-4">
+            <label class="form-label" for="weekday">Weekday (weekly)</label>
+            <select class="form-select" id="weekday" name="weekday">
+              {% for index, label in [(0,'Monday'),(1,'Tuesday'),(2,'Wednesday'),(3,'Thursday'),(4,'Friday'),(5,'Saturday'),(6,'Sunday')] %}
+              <option value="{{ index }}" {{ 'selected' if (schedule.weekday if is_edit and schedule.weekday is not none else 0) == index }}>{{ label }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="col-md-4">
+            <label class="form-label" for="day_of_month">Day of month (monthly)</label>
+            <input class="form-control" type="number" min="1" max="31" id="day_of_month" name="day_of_month" value="{{ schedule.day_of_month if is_edit and schedule.day_of_month else 1 }}">
+          </div>
+
+          <div class="col-md-6">
+            <label class="form-label" for="timezone">Timezone</label>
+            <input class="form-control" id="timezone" name="timezone" value="{{ schedule.timezone if is_edit else 'Asia/Kolkata' }}">
+            <div class="help-block">IANA timezone name, for example Europe/London.</div>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label" for="retry_count">Retries</label>
+            <input class="form-control" type="number" min="0" max="5" id="retry_count" name="retry_count" value="{{ schedule.retry_count if is_edit else 1 }}">
+          </div>
+
+          <div class="col-12">
+            <div class="form-check">
+              <input class="form-check-input" type="checkbox" id="is_enabled" name="is_enabled" {{ 'checked' if (schedule.is_enabled if is_edit else true) }}>
+              <label class="form-check-label" for="is_enabled">Enabled</label>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-4">
+    <div class="card">
+      <div class="card-header">Save</div>
+      <div class="card-body">
+        <p class="hint">Schedules use the project's target pages and placements. A schedule is skipped when the project already has an active run.</p>
+        {% if is_edit and schedule.next_run_at %}
+        <div class="mb-3"><span class="hint">Current next run:</span><br>{{ schedule.next_run_at|dt }}</div>
+        {% endif %}
+        <button class="btn btn-brand w-100" type="submit">{{ 'Save changes' if is_edit else 'Create schedule' }}</button>
+        <a class="btn btn-outline-secondary w-100 mt-2" href="/schedules">Cancel</a>
+      </div>
+    </div>
+  </div>
+</form>
+{% endblock %}

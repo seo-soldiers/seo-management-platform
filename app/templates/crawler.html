@@ -1,0 +1,139 @@
+{% extends "base.html" %}
+{% import "macros.html" as ui with context %}
+{% block content %}
+<div class="row g-3">
+  <div class="col-lg-5">
+    <div class="card">
+      <div class="card-header">Start a site crawl</div>
+      <div class="card-body">
+        <form method="post" action="/crawler/start" data-once>
+          {{ ui.csrf_field() }}
+          <div class="mb-3">
+            <label class="form-label" for="project_id">Project</label>
+            <select class="form-select" id="project_id" name="project_id">
+              <option value="">No project (standalone crawl)</option>
+              {% for project in projects %}
+              <option value="{{ project.id }}" {{ 'selected' if selected_project_id == project.id }}>{{ project.name }}</option>
+              {% endfor %}
+            </select>
+            <div class="help-block">Selecting a project applies its crawler defaults and links the run to the project.</div>
+          </div>
+
+          <div class="mb-2">
+            <label class="form-label" for="label">Crawl name (optional)</label>
+            <input class="form-control" id="label" name="label" placeholder="e.g. Marketing site, Q4 audit">
+            <div class="help-block">A friendly name shown in history and exports. Useful for pasted or standalone crawls.</div>
+          </div>
+
+          <div class="mb-2">
+            <label class="form-label" for="start_url">Start URL</label>
+            <input class="form-control" id="start_url" name="start_url" value="{{ default_start_url or '' }}" placeholder="https://example.com/">
+            <div class="help-block">Leave blank to use the project website URL.</div>
+          </div>
+
+          <div class="fieldset-title">Limits</div>
+          <div class="row g-2">
+            <div class="col-6">
+              <label class="form-label" for="max_depth">Max depth</label>
+              <input class="form-control" type="number" min="0" max="20" id="max_depth" name="max_depth" value="4">
+            </div>
+            <div class="col-6">
+              <label class="form-label" for="max_pages">Max pages</label>
+              <input class="form-control" type="number" min="1" max="5000" id="max_pages" name="max_pages" value="250">
+            </div>
+            <div class="col-6">
+              <label class="form-label" for="concurrency">Concurrency</label>
+              <input class="form-control" type="number" min="1" max="10" id="concurrency" name="concurrency" value="3">
+            </div>
+            <div class="col-6">
+              <label class="form-label" for="per_host_delay">Per-host delay (s)</label>
+              <input class="form-control" type="number" min="0" max="60" step="0.1" id="per_host_delay" name="per_host_delay" value="1.0">
+            </div>
+            <div class="col-6">
+              <label class="form-label" for="external_check_limit">External links to check</label>
+              <input class="form-control" type="number" min="0" max="1000" id="external_check_limit" name="external_check_limit" value="100">
+            </div>
+          </div>
+
+          <div class="fieldset-title">Scope filters</div>
+          <div class="mb-2">
+            <label class="form-label" for="include_patterns">Include patterns</label>
+            <input class="form-control" id="include_patterns" name="include_patterns" placeholder="https://example.com/blog/*">
+            <div class="help-block">Comma-separated glob patterns. Blank allows every URL on the host.</div>
+          </div>
+          <div class="mb-2">
+            <label class="form-label" for="exclude_patterns">Exclude patterns</label>
+            <input class="form-control" id="exclude_patterns" name="exclude_patterns" placeholder="*/cart/*, */checkout/*">
+          </div>
+          <div class="d-flex flex-wrap gap-3 mb-3">
+            <div class="form-check">
+              <input class="form-check-input" type="checkbox" id="include_subdomains" name="include_subdomains">
+              <label class="form-check-label" for="include_subdomains">Include subdomains</label>
+            </div>
+            <div class="form-check">
+              <input class="form-check-input" type="checkbox" id="respect_robots" name="respect_robots" checked>
+              <label class="form-check-label" for="respect_robots">Respect robots.txt</label>
+            </div>
+            <div class="form-check">
+              <input class="form-check-input" type="checkbox" id="use_sitemap" name="use_sitemap" checked>
+              <label class="form-check-label" for="use_sitemap">Use sitemap.xml</label>
+            </div>
+          </div>
+          <button class="btn btn-brand w-100" type="submit">Start crawl</button>
+          <div class="help-block mt-2">Private, loopback and cloud-metadata hosts are blocked by SSRF protection. External links are sample-checked to keep the crawl polite.</div>
+        </form>
+      </div>
+    </div>
+
+    <div class="card mt-3">
+      <div class="card-header">What the crawler records</div>
+      <div class="card-body">
+        <ul class="mb-0 ps-3 hint" style="line-height:1.9">
+          <li>Titles, meta descriptions, H1/H2 headings and word counts.</li>
+          <li>Canonical URLs and whether the canonical target responds.</li>
+          <li>Missing image alt text and internal/external link counts.</li>
+          <li>Orphan pages, broken internal links and redirect chains.</li>
+          <li>robots.txt and sitemap discovery results.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-7">
+    <div class="card">
+      <div class="card-header">
+        Recent crawls
+        <a class="btn btn-xs btn-outline-brand" href="/history?kind=crawl">All history</a>
+      </div>
+      <div class="table-wrap">
+        <table class="table table-hover mb-0">
+          <thead>
+            <tr><th>Run</th><th>Status</th><th class="text-end">Pages</th><th class="text-end">Errors</th><th class="text-end">Broken links</th><th class="text-end">Created</th></tr>
+          </thead>
+          <tbody>
+            {% for run in runs %}
+            <tr>
+              <td class="url-cell">
+                <a class="url" href="/crawler/runs/{{ run.id }}">{{ (run.label ~ " · " if run.label else "") ~ (run.start_url|truncate_url(54)) }}</a>
+                <span class="meta">Run #{{ run.id }}{% if run.triggered_by %} · {{ run.triggered_by }}{% endif %}</span>
+                <form method="post" action="/crawler/runs/{{ run.id }}/delete" class="d-inline mt-1" data-confirm="Move this crawl to Trash?">
+                  {{ ui.csrf_field() }}
+                  <button class="btn btn-xs btn-outline-danger" type="submit">Delete</button>
+                </form>
+              </td>
+              <td>{{ ui.run_badge(run.status) }}</td>
+              <td class="text-end">{{ run.crawled_count }} / {{ run.total_pages }}</td>
+              <td class="text-end">{{ run.error_count }}</td>
+              <td class="text-end">{{ run.broken_link_count }}</td>
+              <td class="text-end nowrap hint">{{ run.created_at|dt }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="6">{{ ui.empty_state("No crawls yet", "Start a crawl to audit technical SEO, internal links and broken URLs.") }}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

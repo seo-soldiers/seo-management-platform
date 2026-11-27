@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+{% import "macros.html" as ui with context %}
+{% block header_actions %}
+<a class="btn btn-sm btn-outline-brand" href="/reports">Reports</a>
+{% endblock %}
+
+{% block content %}
+<div class="filter-bar">
+  <form method="get" action="/history" data-filter-form>
+    {{ ui.project_select(projects, selected_project_id) }}
+    <div>
+      <label class="form-label" for="q">Search scans</label>
+      <input class="form-control form-control-sm" type="search" id="q" name="q" value="{{ q }}" placeholder="Run, project, type or status">
+    </div>
+    <div>
+      <label class="form-label" for="kind">Scan type</label>
+      <select class="form-select form-select-sm" id="kind" name="kind">
+        <option value="">All scans</option>
+        <option value="http" {{ 'selected' if kind == 'http' }}>HTTP checks</option>
+        <option value="backlink" {{ 'selected' if kind == 'backlink' }}>Backlink checks</option>
+        <option value="crawl" {{ 'selected' if kind == 'crawl' }}>Crawls</option>
+      </select>
+    </div>
+    <div>
+      <label class="form-label" for="status">Run status</label>
+      <select class="form-select form-select-sm" id="status" name="status">
+        <option value="">Any status</option>
+        {% for value in ['pending', 'running', 'completed', 'completed_with_errors', 'failed', 'cancelled'] %}
+        <option value="{{ value }}" {{ 'selected' if status == value }}>{{ value|replace('_', ' ')|title }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="form-check mb-1">
+      <input class="form-check-input" type="checkbox" id="changed" name="changed" value="1" {{ 'checked' if changed }}>
+      <label class="form-check-label" for="changed">Changed results only</label>
+    </div>
+    <a class="btn btn-sm btn-outline-secondary" href="/history">Reset</a>
+  </form>
+</div>
+
+<!-- filter:fragment:start -->
+<div data-filter-results aria-live="polite">
+<div class="card">
+  <div class="card-header">
+    Scan history
+    <span class="hint"><strong data-result-count>{{ page.total }}</strong> run{{ '' if page.total == 1 else 's' }}</span>
+  </div>
+  <div class="table-wrap">
+    <table class="table table-hover mb-0">
+      <thead>
+        <tr><th>Run</th><th>Project</th><th>Type</th><th>Status</th><th>Progress</th><th class="text-end">Changed</th><th class="text-end">Duration</th><th class="text-end">Started</th><th class="text-end"></th></tr>
+      </thead>
+      <tbody>
+        {% for item in page.items %}
+        <tr>
+          <td class="url-cell">
+            <a class="url" href="{{ item.url }}">{{ item.label|truncate_url(50) }}</a>
+            {% if item.error %}<span class="meta">{{ item.error|truncate_url(60) }}</span>{% endif %}
+          </td>
+          <td>{{ names.get(item.project_id, "—") }}</td>
+          <td>
+            <span class="badge badge-neutral">{{ item.kind|upper }}</span>
+            {% if item.run_type == 'scheduled' %}<span class="badge badge-pending">Scheduled</span>{% endif %}
+          </td>
+          <td>{{ ui.run_badge(item.status) }}</td>
+          <td style="min-width:120px" class="hint">{{ item.checked }} / {{ item.total }}</td>
+          <td class="text-end">
+            {% if item.changed %}<span class="badge badge-attention">{{ item.changed }}</span>{% else %}<span class="hint">—</span>{% endif %}
+          </td>
+          <td class="text-end hint">{{ item.duration }}</td>
+          <td class="text-end nowrap hint">{{ item.created_at|dt }}</td>
+        <td class="text-end">
+             {% if item.kind == 'http' %}
+             <form method="post" action="/http-checker/runs/{{ item.id }}/delete" class="d-inline" data-confirm="Move this HTTP run to Trash?">
+               {{ ui.csrf_field() }}
+               <button class="btn btn-xs btn-outline-danger" type="submit">Delete</button>
+             </form>
+             {% elif item.kind == 'backlink' %}
+             <form method="post" action="/backlink-checker/runs/{{ item.id }}/delete" class="d-inline" data-confirm="Move this backlink run to Trash?">
+               {{ ui.csrf_field() }}
+               <button class="btn btn-xs btn-outline-danger" type="submit">Delete</button>
+             </form>
+             {% elif item.kind == 'crawl' %}
+             <form method="post" action="/crawler/runs/{{ item.id }}/delete" class="d-inline" data-confirm="Move this crawl to Trash?">
+               {{ ui.csrf_field() }}
+               <button class="btn btn-xs btn-outline-danger" type="submit">Delete</button>
+             </form>
+             {% endif %}
+           </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="9">{{ ui.empty_state("No scans recorded", "Run an HTTP check, backlink verification or crawl to build history.", "/http-checker", "Open HTTP checker") }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{{ ui.pagination(page) }}
+</div>
+<!-- filter:fragment:end -->
+{% endblock %}

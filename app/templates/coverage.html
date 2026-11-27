@@ -1,0 +1,156 @@
+{% extends "base.html" %}
+{% import "macros.html" as ui with context %}
+{% block content %}
+<form class="filter-bar" method="get" action="/coverage" data-filter-form>
+  <div class="date-filter">
+    <div>
+      <label class="form-label" for="q">Search coverage</label>
+      <input class="form-control form-control-sm" type="search" id="q" name="q" value="{{ q }}" placeholder="Project, target page or keyword">
+    </div>
+  </div>
+</form>
+
+<!-- filter:fragment:start -->
+<div data-filter-results aria-live="polite">
+<div class="page-toolbar">
+  <div class="hint">Scope: <strong>{% if active_project %}{{ active_project.name }}{% else %}All projects{% endif %}</strong> · change it in the sidebar</div>
+  <div class="hint"><strong data-result-count>{{ totals.targets }}</strong> target page{{ '' if totals.targets == 1 else 's' }}</div>
+  {% if is_admin %}<a class="btn btn-sm btn-outline-brand" href="/pages">Website pages</a>{% endif %}
+</div>
+
+<div class="stat-grid">
+  <div class="stat">
+    <div class="label">Target pages</div>
+    <div class="value">{{ totals.targets }}</div>
+    <div class="meta">Across {{ project_rows|length }} project(s)</div>
+  </div>
+  <div class="stat is-success">
+    <div class="label">With approved links</div>
+    <div class="value">{{ totals.with_links }}</div>
+    <div class="meta">At least one live, approved backlink</div>
+  </div>
+  <div class="stat is-danger">
+    <div class="label">No approved links</div>
+    <div class="value">{{ totals.without_links }}</div>
+    <div class="meta">Pages still needing coverage</div>
+  </div>
+  <div class="stat is-warning">
+    <div class="label">Pending review</div>
+    <div class="value">{{ totals.pending }}</div>
+    <div class="meta">{{ totals.returned }} returned for correction</div>
+  </div>
+  <div class="stat is-info">
+    <div class="label">Referring domains</div>
+    <div class="value">{{ metrics.referring_domains }}</div>
+    <div class="meta">{{ metrics.source_pages }} source pages</div>
+  </div>
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-lg-7">
+    <div class="card h-100">
+      <div class="card-header">Coverage by project</div>
+      <div class="table-wrap">
+        <table class="table mb-0">
+          <thead><tr><th>Project</th><th class="text-end">Targets</th><th class="text-end">Approved</th><th class="text-end">Referring domains</th><th class="text-end">Pending</th><th class="text-end">Returned</th><th class="text-end">Planned</th><th class="text-end">Pages with no link</th></tr></thead>
+          <tbody>
+            {% for row in project_rows %}
+            <tr data-href="/coverage?project_id={{ row.project.id }}">
+              <td><a href="/projects/{{ row.project.id }}">{{ row.project.name }}</a></td>
+              <td class="text-end">{{ row.targets }}</td>
+              <td class="text-end">{{ row.approved }}</td>
+              <td class="text-end">{{ row.referring_domains }}</td>
+              <td class="text-end">{{ row.pending }}</td>
+              <td class="text-end">{{ row.returned }}</td>
+              <td class="text-end">{{ row.planned }}</td>
+              <td class="text-end">{{ row.needs_links }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="8">{{ ui.empty_state("No projects", "Create a project and add target pages to track coverage.") }}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-5">
+    <div class="card h-100">
+      <div class="card-header">Gained and lost links</div>
+      <div class="card-body">
+        <div class="chart-box"><canvas id="chart-trend"></canvas></div>
+        <script type="application/json" id="chart-trend-data">{{ trends.series|json_safe|safe }}</script>
+        <div class="hint mt-2">Gained = approved links. Lost = previously approved links found missing in a later check.</div>
+      </div>
+    </div>
+  </div>
+{% if referring_domain_rows %}
+<div class="card mb-3">
+  <div class="card-header">Referring domains <span class="badge badge-neutral">{{ referring_domain_rows|length }}</span></div>
+  <div class="table-wrap" style="max-height: 320px; overflow: auto;">
+    <table class="table table-hover mb-0">
+      <thead><tr><th>Referring domain</th><th class="text-end">Links</th></tr></thead>
+      <tbody>
+        {% for row in referring_domain_rows[:200] %}
+        <tr>
+          <td class="url-cell"><span class="url">{{ row.domain }}</span></td>
+          <td class="text-end">{{ row.count }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if referring_domain_rows|length > 200 %}<div class="card-body hint">Showing the first 200 of {{ referring_domain_rows|length }} domains.</div>{% endif %}
+</div>
+{% endif %}
+{% if zero_targets %}
+<div class="card mb-3">
+  <div class="card-header text-danger">Pages with no approved backlink</div>
+  <div class="table-wrap">
+    <table class="table mb-0">
+      <thead><tr><th>Target page</th><th>Project</th><th>Keyword</th></tr></thead>
+      <tbody>
+        {% for target in zero_targets[:100] %}
+        <tr>
+          <td class="url-cell"><span class="url">{{ target.url|truncate_url(72) }}</span></td>
+          <td>{{ target.project.name if target.project else "—" }}</td>
+          <td>{{ target.primary_keyword or "—" }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if zero_targets|length > 100 %}<div class="card-body hint">Showing the first 100 of {{ zero_targets|length }} pages.</div>{% endif %}
+</div>
+{% endif %}
+
+<div class="card">
+  <div class="card-header">Links per target page</div>
+  <div class="table-wrap">
+    <table class="table table-hover mb-0">
+      <thead><tr><th>Target page</th><th>Project</th><th class="text-end">Approved</th><th class="text-end">Pending</th><th class="text-end">Returned</th><th class="text-end">Planned</th><th class="text-end">All rows</th></tr></thead>
+      <tbody>
+        {% for row in rows[:300] %}
+        <tr>
+          <td class="url-cell"><span class="url">{{ row.target.url|truncate_url(64) }}</span></td>
+          <td>{{ row.target.project.name if row.target.project else "—" }}</td>
+          <td class="text-end">{{ row.counts.approved }}</td>
+          <td class="text-end">{{ row.counts.pending }}</td>
+          <td class="text-end">{{ row.counts.returned }}</td>
+          <td class="text-end">{{ row.counts.planned }}</td>
+          <td class="text-end">{{ row.total_links }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="7">{{ ui.empty_state("No target pages", "Add target pages to a project to see coverage.") }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if rows|length > 300 %}<div class="card-body hint">Showing the first 300 of {{ rows|length }} target pages.</div>{% endif %}
+</div>
+</div>
+<!-- filter:fragment:end -->
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/js/coverage-chart.js?v={{ asset_version }}"></script>
+{% endblock %}

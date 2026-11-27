@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% import "macros.html" as ui with context %}
+{% block content %}
+<div class="row g-3">
+  <div class="col-xl-8">
+    <div class="card">
+      <div class="card-header d-flex align-items-center justify-content-between">
+        <span>{{ "Edit Project" if project else "Add Project" }}</span>
+        {% if project %}
+          <span class="status-pill {{ 'neutral' if project.status == 'archived' else 'ok' }}">{{ project.status|title }}</span>
+        {% endif %}
+      </div>
+      <div class="card-body">
+        <form method="post" action="{{ '/seo-reports/projects/' ~ project.id ~ '/edit' if project else '/seo-reports/projects/new' }}" class="row g-3" novalidate>
+          {{ ui.csrf_field() }}
+
+          <div class="col-md-8">
+            <label class="form-label" for="name">Project Name <span class="text-danger">*</span></label>
+            <input class="form-control" id="name" name="name" value="{{ project.name if project else '' }}" placeholder="Project Name" required maxlength="200" autocomplete="off">
+          </div>
+
+          <div class="col-md-4">
+            <label class="form-label" for="status">Status</label>
+            <select class="form-select" id="status" name="status">
+              {% set current_status = project.status if project else 'active' %}
+              <option value="active" {{ 'selected' if current_status == 'active' }}>Active</option>
+              <option value="archived" {{ 'selected' if current_status == 'archived' }}>Archived</option>
+            </select>
+          </div>
+
+          <div class="col-12">
+            <label class="form-label" for="website_url">Website URL</label>
+            <input class="form-control" id="website_url" name="website_url" type="url" value="{{ project.website_url or '' if project else '' }}" placeholder="https://example.com" inputmode="url" spellcheck="false">
+          </div>
+
+          <div class="col-md-6">
+            <label class="form-label" for="team_member_id">Assigned To</label>
+            <select class="form-select" id="team_member_id" name="team_member_id">
+              <option value="">Unassigned</option>
+              {% for member in team_members %}
+              <option value="{{ member.id }}" {{ 'selected' if project and project.team_member_id == member.id }}>{{ member.name }}</option>
+              {% endfor %}
+            </select>
+            <div class="hint">Select a team member. Add one from <a href="/seo-reports/team-members/new">Add Team Member</a>.</div>
+          </div>
+
+          <div class="col-md-3 col-sm-6">
+            <label class="form-label" for="start_date">Start Date</label>
+            <input class="form-control" id="start_date" name="start_date" type="date" value="{{ project.start_date.isoformat() if project and project.start_date else '' }}">
+          </div>
+
+          <div class="col-md-3 col-sm-6">
+            <label class="form-label" for="end_date">End Date</label>
+            <input class="form-control" id="end_date" name="end_date" type="date" value="{{ project.end_date.isoformat() if project and project.end_date else '' }}">
+          </div>
+
+          <div class="col-12 d-flex flex-wrap gap-2 pt-2">
+            <button class="btn btn-brand" type="submit">Save Project</button>
+            <a class="btn btn-outline-secondary" href="/seo-reports">Cancel</a>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-xl-4">
+    <div class="card">
+      <div class="card-header">Project details</div>
+      <div class="card-body">
+        <p class="mb-2">This project belongs to the <strong>SEO Report module</strong>, separate from the Backlink module.</p>
+        <ul class="mb-0 ps-3 hint">
+          <li class="mb-1">Assign a team member to track responsibility.</li>
+          <li class="mb-1">Use Status to mark Active or Archived.</li>
+          <li class="mb-0">Start and End Date define the project timeline.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

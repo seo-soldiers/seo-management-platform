@@ -1,0 +1,110 @@
+{% extends "base.html" %}
+{% import "macros.html" as ui with context %}
+{% block header_actions %}
+<a class="btn btn-sm btn-outline-brand" href="/backlink-checker/runs/{{ run.id }}/export/xlsx">XLSX</a>
+<a class="btn btn-sm btn-outline-brand" href="/backlink-checker/runs/{{ run.id }}/export/csv">CSV</a>
+{% if run.status in ['pending', 'running'] %}
+<button class="btn btn-sm btn-outline-danger" type="button" data-cancel-run>Cancel run</button>
+{% endif %}
+<form method="post" action="/backlink-checker/runs/{{ run.id }}/delete" class="m-0 d-inline" data-confirm="Move this backlink run to Trash?">
+  {{ ui.csrf_field() }}
+  <button class="btn btn-sm btn-outline-danger" type="submit">Delete run</button>
+</form>
+{% endblock %}
+
+{% block content %}
+<div data-run-kind="backlink" data-run-id="{{ run.id }}" data-run-active="{{ '1' if run.status in ['pending','running'] else '0' }}">
+  <div class="card mb-3">
+    <div class="card-body">
+      <div class="d-flex justify-content-between align-items-start flex-wrap gap-3">
+        <div>
+          <div class="d-flex align-items-center gap-2">
+            <h2 class="section-title mb-0">{{ run.label or "Backlink check" }}</h2>
+            <span class="badge status-{{ run.status }}" data-run-status>{{ run.status|replace("_", " ")|title }}</span>
+          </div>
+          <div class="hint mt-1">
+            Run #{{ run.id }} · {{ project.name if project else "All projects" }} · scope {{ run.scope or "all" }} · anchor {{ run.anchor_match_mode }}
+            {% if run.job_id %} · job <span class="mono">{{ run.job_id }}</span>{% endif %}
+          </div>
+        </div>
+        <div class="text-end hint">
+          <div>Started {{ run.started_at|dt if run.started_at else "—" }}</div>
+          <div>Duration <span data-run-duration data-started="{{ run.started_at.isoformat() if run.started_at else '' }}" data-ended="{{ run.completed_at.isoformat() if run.completed_at else '' }}">{{ duration }}</span></div>
+        </div>
+      </div>
+      <div class="d-flex justify-content-between mt-3 mb-1">
+        <span class="hint"><span data-progress-text>{{ run.checked_count }} / {{ run.total_placements }}</span> placements verified</span>
+        <span class="hint">{{ progress }}%</span>
+      </div>
+      <div class="progress">
+        <div class="progress-bar {{ 'is-running' if run.status in ['pending','running'] }}" data-progress-bar style="width: {{ progress }}%" role="progressbar" aria-valuenow="{{ progress }}" aria-valuemin="0" aria-valuemax="100"></div>
+      </div>
+      {% if run.error_message %}<div class="alert alert-warning mt-3 mb-0 py-2">{{ run.error_message }}</div>{% endif %}
+    </div>
+  </div>
+
+  <div class="stat-grid">
+    <div class="stat is-success"><div class="label">Found</div><div class="value">{{ run.found_count }}</div><div class="meta">Anchor present in source HTML</div></div>
+    <div class="stat is-danger"><div class="label">Missing</div><div class="value">{{ run.missing_count }}</div><div class="meta">No matching anchor found</div></div>
+    <div class="stat is-warning"><div class="label">Attention</div><div class="value">{{ run.attention_count }}</div><div class="meta">Rel attributes, mismatch</div></div>
+    <div class="stat"><div class="label">Inconclusive</div><div class="value">{{ run.inconclusive_count }}</div><div class="meta">Blocked, timeout, parse</div></div>
+    <div class="stat is-info"><div class="label">Pending</div><div class="value">{{ run.pending_count }}</div><div class="meta">Needs source URL</div></div>
+    <div class="stat is-warning"><div class="label">Changes</div><div class="value">{{ run.changed_count }}</div></div>
+  </div>
+
+  <div class="tabs">
+    <a class="tab {{ 'active' if not status_filter }}" href="/backlink-checker/runs/{{ run.id }}">All results ({{ status_counts.get('__total__', 0) }})</a>
+    <a class="tab {{ 'active' if status_filter == 'Link Found' }}" href="/backlink-checker/runs/{{ run.id }}?status_filter=Link+Found">Link Found ({{ status_counts.get('Link Found', 0) }})</a>
+    <a class="tab {{ 'active' if status_filter == 'Link Missing' }}" href="/backlink-checker/runs/{{ run.id }}?status_filter=Link+Missing">Link Missing ({{ status_counts.get('Link Missing', 0) }})</a>
+    <a class="tab {{ 'active' if status_filter == 'Wrong Destination' }}" href="/backlink-checker/runs/{{ run.id }}?status_filter=Wrong+Destination">Wrong Destination ({{ status_counts.get('Wrong Destination', 0) }})</a>
+    <a class="tab {{ 'active' if status_filter == 'Wrong Destination (Unrelated)' }}" href="/backlink-checker/runs/{{ run.id }}?status_filter=Wrong+Destination+%28Unrelated%29">Wrong Destination Unrelated ({{ status_counts.get('Wrong Destination (Unrelated)', 0) }})</a>
+    <a class="tab {{ 'active' if status_filter == 'Anchor Text Mismatch' }}" href="/backlink-checker/runs/{{ run.id }}?status_filter=Anchor+Text+Mismatch">Anchor Mismatch ({{ status_counts.get('Anchor Text Mismatch', 0) }})</a>
+    <a class="tab {{ 'active' if status_filter == 'Needs Source URL' }}" href="/backlink-checker/runs/{{ run.id }}?status_filter=Needs+Source+URL">Needs Source ({{ status_counts.get('Needs Source URL', 0) }})</a>
+  </div>
+
+  <div class="card">
+    <div class="table-wrap">
+      <table class="table table-hover mb-0">
+        <thead>
+          <tr><th>Placement</th><th>Source</th><th>Status</th><th>Anchor</th><th>Destination</th><th>Rel</th><th>Evidence / error</th><th class="text-end">Checked</th></tr>
+        </thead>
+        <tbody>
+          {% for result in page.items %}
+          <tr>
+            <td><a href="/placements/{{ result.placement_id }}">#{{ result.placement_id }}</a></td>
+            <td class="url-cell">
+              <span class="url">{{ result.source_url|truncate_url(42) if result.source_url else "Needs Source URL" }}</span>
+              <span class="meta">HTTP {{ result.source_http_status if result.source_http_status is not none else "—" }} → target {{ result.target_http_status if result.target_http_status is not none else "—" }}</span>
+            </td>
+            <td>{{ ui.status_badge(result.status) }}</td>
+            <td>
+              <div class="hint">expected: {{ result.expected_anchor|truncate_url(26) if result.expected_anchor else "—" }}</div>
+              <div>actual: {{ result.actual_anchor|truncate_url(26) if result.actual_anchor else "—" }}</div>
+            </td>
+            <td class="url-cell">
+              <div class="hint">expected: {{ result.expected_destination|truncate_url(32) if result.expected_destination else "—" }}</div>
+              <div>actual: {{ result.actual_destination|truncate_url(32) if result.actual_destination else "—" }}</div>
+              {% if result.match_method %}<span class="meta">{{ result.match_method }}</span>{% endif %}
+            </td>
+            <td>{{ result.rel or "—" }}</td>
+            <td class="url-cell">
+              {% if result.error_details %}<span class="hint">{{ result.error_details|truncate_url(90) }}</span>{% endif %}
+              {% if result.evidence_html %}
+              <details class="evidence">
+                <summary class="hint">HTML evidence</summary>
+                <pre>{{ result.evidence_html }}</pre>
+              </details>
+              {% endif %}
+            </td>
+            <td class="text-end nowrap hint">{{ result.checked_at|dt }}</td>
+          </tr>
+          {% else %}
+          <tr><td colspan="8">{{ ui.empty_state("No results in this filter", "This run may still be starting.") }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+  {{ ui.pagination(page) }}
+</div>
+{% endblock %}

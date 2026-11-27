@@ -1,0 +1,109 @@
+{% extends "base.html" %}
+{% import "macros.html" as ui with context %}
+{% block header_actions %}
+{% if is_admin %}<a class="btn btn-sm btn-outline-brand" href="/pages">Create from pages</a>{% endif %}
+<a class="btn btn-sm btn-brand" href="/submissions/new">New submission</a>
+{% endblock %}
+
+{% block content %}
+<form class="filter-bar" method="get" action="/submissions" data-filter-form>
+  <div class="date-filter">
+    <div>
+      <label class="form-label" for="status">Status</label>
+      <select class="form-select form-select-sm" id="status" name="status">
+        <option value="">All statuses</option>
+        {% for key, label in status_labels.items() %}
+        <option value="{{ key }}" {{ 'selected' if status == key }}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div>
+      <label class="form-label" for="q">Search</label>
+      <input class="form-control form-control-sm" type="search" id="q" name="q" value="{{ q }}" placeholder="Project, publisher, period, file, URL or anchor">
+    </div>
+    <div>
+      <label class="form-label" for="per_page">Per page</label>
+      <select class="form-select form-select-sm" id="per_page" name="per_page">
+        {% for n in [100, 200, 500, 1000] %}<option value="{{ n }}" {{ 'selected' if page.per_page == n }}>{{ n }}</option>{% endfor %}
+        <option value="all" {{ 'selected' if page.per_page >= 100000 }}>All</option>
+      </select>
+    </div>
+    <div>
+      <label class="form-label" for="range">Submitted</label>
+      <select class="form-select form-select-sm" id="range" name="range" data-date-preset>
+        <option value="" {{ 'selected' if not preset }}>All time</option>
+        <option value="7d" {{ 'selected' if preset == '7d' }}>Last 7 days</option>
+        <option value="30d" {{ 'selected' if preset == '30d' }}>Last 30 days</option>
+        <option value="90d" {{ 'selected' if preset == '90d' }}>Last 90 days</option>
+        <option value="month" {{ 'selected' if preset == 'month' }}>This month</option>
+        <option value="custom" {{ 'selected' if preset == 'custom' }}>Custom range</option>
+      </select>
+    </div>
+    <div data-custom-date>
+      <label class="form-label" for="start_date">From</label>
+      <input class="form-control form-control-sm" type="date" id="start_date" name="start_date" value="{{ start_date }}">
+    </div>
+    <div data-custom-date>
+      <label class="form-label" for="end_date">To</label>
+      <input class="form-control form-control-sm" type="date" id="end_date" name="end_date" value="{{ end_date }}">
+    </div>
+  </div>
+</form>
+
+<!-- filter:fragment:start -->
+<div data-filter-results aria-live="polite">
+<div class="page-toolbar">
+  <div class="hint"><strong data-result-count>{{ page.total }}</strong> submission{{ '' if page.total == 1 else 's' }} · {{ label }}</div>
+</div>
+
+<div class="card">
+  <div class="table-wrap">
+    <table class="table table-hover mb-0">
+      <thead>
+        <tr>
+          <th class="th-sortable {% if sort == 'id' %}sort-{{ order }}{% endif %}" aria-sort="{% if sort == 'id' %}{{ 'ascending' if order == 'asc' else 'descending' }}{% else %}none{% endif %}"><a href="?sort=id&order={% if sort == 'id' and order == 'asc' %}desc{% else %}asc{% endif %}&{{ base_qs }}" class="text-decoration-none text-reset">#<span class="sort-indicator"></span></a></th>
+          <th class="th-sortable {% if sort == 'project' %}sort-{{ order }}{% endif %}" aria-sort="{% if sort == 'project' %}{{ 'ascending' if order == 'asc' else 'descending' }}{% else %}none{% endif %}"><a href="?sort=project&order={% if sort == 'project' and order == 'asc' %}desc{% else %}asc{% endif %}&{{ base_qs }}" class="text-decoration-none text-reset">Project<span class="sort-indicator"></span></a></th>
+          {% if is_admin %}<th class="th-sortable {% if sort == 'publisher' %}sort-{{ order }}{% endif %}" aria-sort="{% if sort == 'publisher' %}{{ 'ascending' if order == 'asc' else 'descending' }}{% else %}none{% endif %}"><a href="?sort=publisher&order={% if sort == 'publisher' and order == 'asc' %}desc{% else %}asc{% endif %}&{{ base_qs }}" class="text-decoration-none text-reset">Publisher<span class="sort-indicator"></span></a></th>{% endif %}
+          <th class="th-sortable {% if sort == 'period' %}sort-{{ order }}{% endif %}" aria-sort="{% if sort == 'period' %}{{ 'ascending' if order == 'asc' else 'descending' }}{% else %}none{% endif %}"><a href="?sort=period&order={% if sort == 'period' and order == 'asc' %}desc{% else %}asc{% endif %}&{{ base_qs }}" class="text-decoration-none text-reset">Period<span class="sort-indicator"></span></a></th>
+          <th class="th-sortable {% if sort == 'status' %}sort-{{ order }}{% endif %}" aria-sort="{% if sort == 'status' %}{{ 'ascending' if order == 'asc' else 'descending' }}{% else %}none{% endif %}"><a href="?sort=status&order={% if sort == 'status' and order == 'asc' %}desc{% else %}asc{% endif %}&{{ base_qs }}" class="text-decoration-none text-reset">Status<span class="sort-indicator"></span></a></th>
+          <th>Deadline</th>
+          <th class="text-end th-sortable {% if sort == 'rows' %}sort-{{ order }}{% endif %}" aria-sort="{% if sort == 'rows' %}{{ 'ascending' if order == 'asc' else 'descending' }}{% else %}none{% endif %}"><a href="?sort=rows&order={% if sort == 'rows' and order == 'asc' %}desc{% else %}asc{% endif %}&{{ base_qs }}" class="text-decoration-none text-reset">Rows<span class="sort-indicator"></span></a></th>
+          <th class="text-end th-sortable {% if sort == 'verified' %}sort-{{ order }}{% endif %}" aria-sort="{% if sort == 'verified' %}{{ 'ascending' if order == 'asc' else 'descending' }}{% else %}none{% endif %}"><a href="?sort=verified&order={% if sort == 'verified' and order == 'asc' %}desc{% else %}asc{% endif %}&{{ base_qs }}" class="text-decoration-none text-reset">Verified<span class="sort-indicator"></span></a></th>
+          <th class="text-end th-sortable {% if sort == 'approved' %}sort-{{ order }}{% endif %}" aria-sort="{% if sort == 'approved' %}{{ 'ascending' if order == 'asc' else 'descending' }}{% else %}none{% endif %}"><a href="?sort=approved&order={% if sort == 'approved' and order == 'asc' %}desc{% else %}asc{% endif %}&{{ base_qs }}" class="text-decoration-none text-reset">Approved<span class="sort-indicator"></span></a></th>
+          <th class="th-sortable {% if sort == 'submitted' %}sort-{{ order }}{% endif %}" aria-sort="{% if sort == 'submitted' %}{{ 'ascending' if order == 'asc' else 'descending' }}{% else %}none{% endif %}"><a href="?sort=submitted&order={% if sort == 'submitted' and order == 'asc' %}desc{% else %}asc{% endif %}&{{ base_qs }}" class="text-decoration-none text-reset">Submitted<span class="sort-indicator"></span></a></th>
+          <th class="text-end"></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in page.items %}
+        {% set state = deadline_status(item.due_at) %}
+        <tr data-href="/submissions/{{ item.id }}">
+          <td><a class="fw-semibold" href="/submissions/{{ item.id }}">#{{ item.id }}</a></td>
+          <td>{{ item.project.name if item.project else "—" }}</td>
+          {% if is_admin %}<td>{{ item.user.username if item.user else "—" }}</td>{% endif %}
+          <td>{{ item.period_label }}</td>
+          <td>
+            {% if item.status == 'approved' %}<span class="badge badge-success">Approved</span>
+            {% elif item.status == 'returned' %}<span class="badge badge-attention">Needs correction</span>
+            {% elif item.status == 'checking' %}<span class="badge badge-pending">Checking</span>
+            {% elif item.status == 'draft' %}<span class="badge badge-neutral">Draft</span>
+            {% else %}<span class="badge badge-pending">Pending review</span>{% endif %}
+          </td>
+          <td><span class="badge {{ state.badge }}">{{ state.label }}</span>{% if item.due_at %}<div class="hint">{{ item.due_at|date }}</div>{% endif %}</td>
+          <td class="text-end">{{ item.declared_count }}</td>
+          <td class="text-end">{{ item.verified_count }}</td>
+          <td class="text-end">{{ item.approved_count }}</td>
+          <td class="hint nowrap">{{ item.created_at|dt("%d %b %Y") }}</td>
+          <td class="text-end"><a class="btn btn-xs btn-outline-brand" href="/submissions/{{ item.id }}">Open</a></td>
+        </tr>
+        {% else %}
+        <tr><td colspan="{{ 11 if is_admin else 10 }}">{{ ui.empty_state("No submissions", "Submissions appear here once they are created." if is_admin else "Your submissions appear here once you submit a sheet.", "/submissions/new", "New submission") }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{{ ui.pagination(page) }}
+</div>
+<!-- filter:fragment:end -->
+{% endblock %}

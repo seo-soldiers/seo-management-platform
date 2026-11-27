@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% import "macros.html" as ui with context %}
+{% block content %}
+<div class="row g-3">
+  <div class="col-lg-7 col-xl-6">
+    <div class="card">
+      <div class="card-header">Add Team Member</div>
+      <div class="card-body">
+        <form method="post" action="/seo-reports/team-members/new" class="row g-3" novalidate>
+          {{ ui.csrf_field() }}
+          <div class="col-12">
+            <label class="form-label" for="name">Name <span class="text-danger">*</span></label>
+            <input class="form-control" id="name" name="name" value="" placeholder="Enter team member name" required maxlength="200" autocomplete="off">
+            <div class="hint">This name will appear in the Assigned To dropdown for SEO report projects.</div>
+          </div>
+          <div class="col-12 d-flex flex-wrap gap-2 pt-2">
+            <button class="btn btn-brand" type="submit">Save Team Member</button>
+            <a class="btn btn-outline-secondary" href="/seo-reports/team-members">Cancel</a>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

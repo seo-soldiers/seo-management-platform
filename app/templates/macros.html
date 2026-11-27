@@ -1,0 +1,106 @@
+{% macro csrf_field() -%}
+<input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+{%- endmacro %}
+
+{% macro status_badge(status) -%}
+<span class="badge {{ status|badge_class }}">{{ status or "Unknown" }}</span>
+{%- endmacro %}
+
+{% macro http_badge(status, error_category=None) -%}
+{% if status is not none %}
+<span class="badge {{ status|http_badge_class }}">{{ status }}</span>
+{% else %}
+<span class="badge badge-inconclusive" title="{{ error_category or 'No HTTP response' }}">No response</span>
+{% endif %}
+{%- endmacro %}
+
+{% macro run_badge(status) -%}
+<span class="badge status-{{ status }}">{{ (status or "unknown")|replace("_", " ")|title }}</span>
+{%- endmacro %}
+
+{% macro pagination(page, param="page") -%}
+{% if page and page.pages > 1 %}
+<nav class="d-flex justify-content-between align-items-center flex-wrap gap-2 mt-3" aria-label="Pagination">
+  <span class="hint">Showing {{ page.start }}–{{ page.end }} of {{ page.total }}</span>
+  <ul class="pagination pagination-sm">
+    <li class="page-item {{ 'disabled' if not page.has_prev }}">
+      <a class="page-link" data-filter-page="{{ page.page - 1 if page.has_prev else '' }}" data-filter-param="{{ param }}" href="{{ request.url.include_query_params(**{param: page.page - 1}) if page.has_prev else '#' }}">Previous</a>
+    </li>
+    {% set start = [1, page.page - 2]|max %}
+    {% set end = [page.pages, page.page + 2]|min %}
+    {% if start > 1 %}
+    <li class="page-item"><a class="page-link" data-filter-page="1" data-filter-param="{{ param }}" href="{{ request.url.include_query_params(**{param: 1}) }}">1</a></li>
+    {% if start > 2 %}<li class="page-item disabled"><span class="page-link">…</span></li>{% endif %}
+    {% endif %}
+    {% for number in range(start, end + 1) %}
+    <li class="page-item {{ 'active' if number == page.page }}">
+      <a class="page-link" data-filter-page="{{ number }}" data-filter-param="{{ param }}" href="{{ request.url.include_query_params(**{param: number}) }}">{{ number }}</a>
+    </li>
+    {% endfor %}
+    {% if end < page.pages %}
+    {% if end < page.pages - 1 %}<li class="page-item disabled"><span class="page-link">…</span></li>{% endif %}
+    <li class="page-item"><a class="page-link" data-filter-page="{{ page.pages }}" data-filter-param="{{ param }}" href="{{ request.url.include_query_params(**{param: page.pages}) }}">{{ page.pages }}</a></li>
+    {% endif %}
+    <li class="page-item {{ 'disabled' if not page.has_next }}">
+      <a class="page-link" data-filter-page="{{ page.page + 1 if page.has_next else '' }}" data-filter-param="{{ param }}" href="{{ request.url.include_query_params(**{param: page.page + 1}) if page.has_next else '#' }}">Next</a>
+    </li>
+  </ul>
+</nav>
+{% elif page %}
+<div class="hint mt-2">Showing {{ page.total }} record{{ '' if page.total == 1 else 's' }}</div>
+{% endif %}
+{%- endmacro %}
+
+{% macro project_select(projects, selected, name="project_id", allow_all=True, label="Project") -%}
+<div>
+  <label class="form-label" for="{{ name }}">{{ label }}</label>
+  <select class="form-select form-select-sm" id="{{ name }}" name="{{ name }}">
+    {% if allow_all %}<option value="all" {{ 'selected' if not selected }}>All projects</option>{% endif %}
+    {% for project in projects %}
+    <option value="{{ project.id }}" {{ 'selected' if selected == project.id }}>{{ project.name }}</option>
+    {% endfor %}
+  </select>
+</div>
+{%- endmacro %}
+
+{% macro empty_state(title, message, action_url=None, action_label=None) -%}
+<div class="empty">
+  <div class="empty-icon">◇</div>
+  <div class="fw-semibold text-dark mb-1">{{ title }}</div>
+  <div class="mb-3">{{ message }}</div>
+  {% if action_url and action_label %}<a class="btn btn-sm btn-brand" href="{{ action_url }}">{{ action_label }}</a>{% endif %}
+</div>
+{%- endmacro %}
+
+{% macro date_filter(preset, label, start_date, end_date, action, extra=None) -%}
+<form class="filter-bar" method="get" action="{{ action }}" data-filter-form>
+  {% if extra %}{{ extra|safe }}{% endif %}
+  <div class="date-filter">
+    <div>
+      <label class="form-label" for="range">Date range</label>
+      <select class="form-select form-select-sm" id="range" name="range" data-date-preset>
+        <option value="" {{ 'selected' if not preset }}>All time</option>
+        <option value="7d" {{ 'selected' if preset == '7d' }}>Last 7 days</option>
+        <option value="30d" {{ 'selected' if preset == '30d' }}>Last 30 days</option>
+        <option value="90d" {{ 'selected' if preset == '90d' }}>Last 90 days</option>
+        <option value="month" {{ 'selected' if preset == 'month' }}>This month</option>
+        <option value="custom" {{ 'selected' if preset == 'custom' }}>Custom range</option>
+      </select>
+    </div>
+    <div data-custom-date>
+      <label class="form-label" for="start_date">From</label>
+      <input class="form-control form-control-sm" type="date" id="start_date" name="start_date" value="{{ start_date }}">
+    </div>
+    <div data-custom-date>
+      <label class="form-label" for="end_date">To</label>
+      <input class="form-control form-control-sm" type="date" id="end_date" name="end_date" value="{{ end_date }}">
+    </div>
+    {% if preset %}<span class="filter-chip">{{ label }}</span>{% endif %}
+  </div>
+</form>
+{%- endmacro %}
+
+{% macro deadline_badge(state) -%}
+<span class="badge {{ state.badge }}">{{ state.label }}</span>
+{%- endmacro %}
+

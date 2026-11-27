@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block header_actions %}
+<a class="btn btn-sm btn-outline-secondary" href="/seo-reports/export?fmt=csv">Download CSV</a>
+<a class="btn btn-sm btn-brand" href="https://sheet.new" target="_blank" rel="noopener">Create Google Sheet</a>
+{% endblock %}
+{% block content %}
+<div id="googleSheetAuto" data-auto="1" data-sheet-url="https://sheet.new"></div>
+<div class="card mb-3">
+  <div class="card-header">Open in Google Sheets</div>
+  <div class="card-body">
+    <p class="mb-2" id="sheetStatus">Preparing your data for Google Sheets...</p>
+    <p class="hint mb-3">If a new Google Sheet doesn’t open automatically, click <strong>Create Google Sheet</strong> and paste the copied data into cell A1.</p>
+    <div class="d-flex flex-wrap gap-2">
+      <button class="btn btn-outline-brand" type="button" id="copySheetTable">Copy Table</button>
+      <a class="btn btn-outline-secondary" href="/seo-reports/export?fmt=csv">Download CSV</a>
+      <a class="btn btn-brand" href="https://sheet.new" target="_blank" rel="noopener" id="openSheetLink">Create Google Sheet</a>
+    </div>
+    <div id="copyStatus" class="hint mt-2" aria-live="polite"></div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-header d-flex align-items-center justify-content-between">
+    <span>SEO Report Projects Data</span>
+    <span class="hint mb-0">{{ report.rows|length }} project(s)</span>
+  </div>
+  <div class="card-body p-0">
+    <div class="table-responsive">
+      <table class="table table-sm table-hover align-middle mb-0" id="sheetDataTable">
+        <thead>
+          <tr>
+            {% for h in report.headers %}
+            <th>{{ h }}</th>
+            {% endfor %}
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in report.rows %}
+          <tr>
+            {% for cell in row %}
+            <td>{{ cell }}</td>
+            {% endfor %}
+          </tr>
+          {% endfor %}
+          {% if not report.rows %}
+          <tr><td colspan="{{ report.headers|length }}" class="p-4 hint">No projects to export.</td></tr>
+          {% endif %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/js/seo-reports.js?v=48"></script>
+{% endblock %}

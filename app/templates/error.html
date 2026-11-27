@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% import "macros.html" as ui with context %}
+{% block content %}
+<div class="card">
+  <div class="card-body text-center py-5">
+    <div class="display-5 fw-bold" style="color:#0f766e">{{ status_code or 500 }}</div>
+    <h2 class="section-title mt-2">{{ page_title or 'Something went wrong' }}</h2>
+    <p class="hint mb-4" style="max-width:560px;margin:0 auto">{{ message or 'An unexpected error occurred.' }}</p>
+    <div class="d-flex gap-2 justify-content-center flex-wrap">
+      <a class="btn btn-brand" href="/dashboard">Back to dashboard</a>
+      <button class="btn btn-outline-secondary" type="button" data-back>Go back</button>
+    </div>
+  </div>
+</div>
+{% endblock %}

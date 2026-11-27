@@ -1,0 +1,144 @@
+{% extends "base.html" %}
+{% import "macros.html" as ui with context %}
+{% block header_actions %}
+<a class="btn btn-sm btn-outline-brand" href="/payments/export.csv">Export CSV</a>
+{% endblock %}
+
+{% block content %}
+<div class="stat-grid">
+  <div class="stat is-warning">
+    <div class="label">Due to me</div>
+    <div class="value">{{ balance.due|money }}</div>
+    <div class="meta">Approved, waiting for payment</div>
+  </div>
+  <div class="stat is-success">
+    <div class="label">Paid to me</div>
+    <div class="value">{{ balance.paid|money }}</div>
+    <div class="meta">Money received to date</div>
+  </div>
+  <div class="stat">
+    <div class="label">Lifetime total</div>
+    <div class="value">{{ balance.total|money }}</div>
+    <div class="meta">Due + paid</div>
+  </div>
+  <div class="stat is-info">
+    <div class="label">Payouts</div>
+    <div class="value">{{ totals.payouts }}</div>
+    <div class="meta">{{ totals.count }} approved link(s) in range</div>
+  </div>
+  <div class="stat is-danger">
+    <div class="label">Adjustments</div>
+    <div class="value">{{ totals.adjustments|money }}</div>
+    <div class="meta">Applied to payouts in range</div>
+  </div>
+</div>
+
+<form class="filter-bar" method="get" action="/payments" data-filter-form>
+  <div class="date-filter">
+    <div>
+      <label class="form-label" for="q">Search</label>
+      <input class="form-control form-control-sm" type="search" id="q" name="q" value="{{ q }}" placeholder="Project, period, # or status">
+    </div>
+    <div>
+      <label class="form-label" for="status">Status</label>
+      <select class="form-select form-select-sm" id="status" name="status">
+        <option value="">All payments</option>
+        <option value="due" {{ 'selected' if status == 'due' }}>Due</option>
+        <option value="paid" {{ 'selected' if status == 'paid' }}>Paid</option>
+      </select>
+    </div>
+    <div>
+      <label class="form-label" for="range">Created</label>
+      <select class="form-select form-select-sm" id="range" name="range" data-date-preset>
+        <option value="" {{ 'selected' if not preset }}>All time</option>
+        <option value="7d" {{ 'selected' if preset == '7d' }}>Last 7 days</option>
+        <option value="30d" {{ 'selected' if preset == '30d' }}>Last 30 days</option>
+        <option value="90d" {{ 'selected' if preset == '90d' }}>Last 90 days</option>
+        <option value="month" {{ 'selected' if preset == 'month' }}>This month</option>
+        <option value="custom" {{ 'selected' if preset == 'custom' }}>Custom range</option>
+      </select>
+    </div>
+    <div data-custom-date>
+      <label class="form-label" for="start_date">From</label>
+      <input class="form-control form-control-sm" type="date" id="start_date" name="start_date" value="{{ start_date }}">
+    </div>
+    <div data-custom-date>
+      <label class="form-label" for="end_date">To</label>
+      <input class="form-control form-control-sm" type="date" id="end_date" name="end_date" value="{{ end_date }}">
+    </div>
+  </div>
+</form>
+
+{% if adjustments %}
+<div class="card mb-3">
+  <div class="card-header">Queued adjustments</div>
+  <div class="table-wrap">
+    <table class="table mb-0">
+      <thead><tr><th>Project</th><th>Reason</th><th class="text-end">Amount</th><th>Queued</th></tr></thead>
+      <tbody>
+        {% for adjustment in adjustments %}
+        <tr>
+          <td>{{ adjustment.project.name if adjustment.project else "—" }}</td>
+          <td class="hint">{{ adjustment.reason or "Adjustment" }}</td>
+          <td class="text-end diff-remove">{{ adjustment.amount|money }}</td>
+          <td class="hint">{{ adjustment.created_at|date }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="card-footer">These amounts are applied automatically to your next payout for the same project.</div>
+</div>
+{% endif %}
+
+<!-- filter:fragment:start -->
+<div data-filter-results aria-live="polite">
+<div class="page-toolbar">
+  <div class="hint"><strong data-result-count>{{ payouts|length }}</strong> payment{{ '' if payouts|length == 1 else 's' }} · {{ label }}</div>
+</div>
+<div class="card">
+  <div class="card-header">Payment history · {{ label }}</div>
+  <div class="table-wrap">
+    <table class="table table-hover mb-0">
+      <thead>
+        <tr><th>#</th><th>Project</th><th>Submission</th><th>Period</th><th class="text-end">Approved links</th><th class="text-end">Adjustment</th><th class="text-end">Amount</th><th>Status</th><th>Paid</th><th class="text-end">Action</th></tr>
+      </thead>
+      <tbody>
+        {% for payout in payouts %}
+        <tr>
+          <td>#{{ payout.id }}</td>
+          <td>{{ payout.project.name if payout.project else "—" }}</td>
+          <td>{% if payout.submission_id %}<a href="/submissions/{{ payout.submission_id }}">#{{ payout.submission_id }}</a>{% else %}—{% endif %}</td>
+          <td>{{ payout.period_label }}</td>
+          <td class="text-end">{{ payout.link_count }}</td>
+          <td class="text-end {{ 'diff-remove' if (payout.adjustment_total or 0) < 0 else 'diff-add' if payout.adjustment_total else '' }}">{{ (payout.adjustment_total or 0)|money }}</td>
+          <td class="text-end fw-semibold">{{ payout.amount|money }}</td>
+          <td><span class="badge {{ 'badge-success' if payout.status in ('paid','accepted') else 'badge-attention' if payout.status == 'disputed' else 'badge-pending' }}">{{ 'Paid' if payout.status in ('paid','accepted') else 'Awaiting your acceptance' if payout.status == 'awaiting_acceptance' else 'Disputed' if payout.status == 'disputed' else 'Due' }}</span></td>
+          <td class="hint">{{ payout.paid_at|dt("%d %b %Y") if payout.paid_at else "—" }}</td>
+          <td class="text-end nowrap">
+            {% if payout.status == 'awaiting_acceptance' %}
+            <form method="post" action="/payments/{{ payout.id }}/accept" class="d-inline" data-confirm="Accept payment of {{ payout.amount|money }} for {{ payout.link_count }} link(s)? This confirms you received the money.">
+              {{ ui.csrf_field() }}
+              <button class="btn btn-xs btn-brand" type="submit">Accept</button>
+            </form>
+            <form method="post" action="/payments/{{ payout.id }}/feedback" class="d-inline mt-1">
+              {{ ui.csrf_field() }}
+              <input type="hidden" name="message" value="Please clarify this payment.">
+              <button class="btn btn-xs btn-outline-danger" type="submit">Request clarification</button>
+            </form>
+            {% elif payout.status == 'disputed' %}
+            <span class="hint">{{ payout.dispute_message }}</span>
+            {% else %}<span class="hint">—</span>{% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="10">{{ ui.empty_state("No payments yet", "When an admin approves your verified links, the payment appears here.") }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+<div class="hint mt-2">Amounts are approved links × the project rate, plus any queued recrawl adjustments. Verification flags are reviewed privately by the administrator.</div>
+</div>
+<!-- filter:fragment:end -->
+{% endblock %}

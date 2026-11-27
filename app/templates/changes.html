@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% import "macros.html" as ui with context %}
+{% block content %}
+<div class="filter-bar">
+  <form method="get" action="/changes" data-filter-form>
+    {{ ui.project_select(projects, selected_project_id) }}
+    <div>
+      <label class="form-label" for="days">Window</label>
+      <select class="form-select form-select-sm" id="days" name="days">
+        {% for value in [7, 14, 30, 90, 180, 365] %}
+        <option value="{{ value }}" {{ 'selected' if days == value }}>Last {{ value }} days</option>
+        {% endfor %}
+      </select>
+    </div>
+    <a class="btn btn-sm btn-outline-secondary" href="/changes">Reset</a>
+  </form>
+</div>
+
+<!-- filter:fragment:start -->
+<div class="row g-3" data-filter-results aria-live="polite">
+  <div class="col-lg-6">
+    <div class="card h-100">
+      <div class="card-header">
+        HTTP status changes
+        <span class="hint">{{ http_changes|length }} change{{ '' if http_changes|length == 1 else 's' }}</span>
+      </div>
+      <div class="table-wrap">
+        <table class="table table-hover mb-0">
+          <thead><tr><th>URL</th><th>Previous</th><th>Now</th><th class="text-end">Checked</th></tr></thead>
+          <tbody>
+            {% for result in http_changes %}
+            <tr>
+              <td class="url-cell">
+                <a class="url" href="{{ result.final_url or result.url }}" target="_blank" rel="noopener noreferrer">{{ result.url|truncate_url(48) }}</a>
+                <span class="meta">{{ result.change_type|replace('_', ' ')|title if result.change_type else 'Status changed' }}</span>
+              </td>
+              <td>{{ ui.http_badge(result.previous_status, result.previous_error_category) }}</td>
+              <td>{{ ui.http_badge(result.http_status, result.error_category) }}</td>
+              <td class="text-end nowrap hint">{{ result.checked_at|dt }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="4">{{ ui.empty_state("No HTTP changes", "Status changes are detected when the same URL is checked again.") }}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-6">
+    <div class="card h-100">
+      <div class="card-header">
+        Backlink changes
+        <span class="hint">{{ link_changes|length }} change{{ '' if link_changes|length == 1 else 's' }}</span>
+      </div>
+      <div class="table-wrap">
+        <table class="table table-hover mb-0">
+          <thead><tr><th>Placement</th><th>Previous</th><th>Now</th><th>Change</th><th class="text-end">Checked</th></tr></thead>
+          <tbody>
+            {% for result in link_changes %}
+            <tr>
+              <td class="url-cell">
+                <a class="url" href="/placements/{{ result.placement_id }}">#{{ result.placement_id }} {{ result.source_url|truncate_url(36) if result.source_url else "Needs Source URL" }}</a>
+                <span class="meta">{{ result.expected_anchor|truncate_url(40) if result.expected_anchor else "No expected anchor" }}</span>
+              </td>
+              <td>{% if result.previous_status %}{{ ui.status_badge(result.previous_status) }}{% else %}<span class="hint">—</span>{% endif %}</td>
+              <td>{{ ui.status_badge(result.status) }}</td>
+              <td><span class="badge badge-attention">{{ (result.change_type or 'changed')|replace('_', ' ')|title }}</span></td>
+              <td class="text-end nowrap hint">{{ result.checked_at|dt }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="5">{{ ui.empty_state("No backlink changes", "Changes appear after a placement has been verified more than once.") }}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+<!-- filter:fragment:end -->
+
+<div class="hint mt-3">
+  A backlink turning missing, newly found, changing anchor or rel attributes is recorded here. Access-blocked and timeout results are not treated as confirmed changes unless the status actually changed.
+</div>
+{% endblock %}

@@ -1,0 +1,182 @@
+{% extends "base.html" %}
+{% import "macros.html" as ui with context %}
+{% block header_actions %}
+<a class="btn btn-sm btn-outline-brand" href="/imports/template.xlsx">Full template</a>
+<a class="btn btn-sm btn-outline-brand" href="/imports/simple-template.xlsx">Simple 4-column template</a>
+{% endblock %}
+
+{% block content %}
+<form class="filter-bar" method="get" action="/imports" data-filter-form>
+  <div class="date-filter">
+    <div>
+      <label class="form-label" for="q">Search imports</label>
+      <input class="form-control form-control-sm" type="search" id="q" name="q" value="{{ q }}" placeholder="File, project, type or status">
+    </div>
+    <div>
+      <label class="form-label" for="status">Status</label>
+      <select class="form-select form-select-sm" id="status" name="status">
+        <option value="">All statuses</option>
+        {% for value, label in [('preview', 'Preview'), ('completed', 'Completed'), ('completed_with_errors', 'Completed with errors'), ('failed', 'Failed'), ('discarded', 'Discarded'), ('undone', 'Undone')] %}
+        <option value="{{ value }}" {{ 'selected' if status == value }}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div>
+      <label class="form-label" for="kind">Type</label>
+      <select class="form-select form-select-sm" id="kind" name="kind">
+        <option value="">All import types</option>
+        <option value="backlinks" {{ 'selected' if kind == 'backlinks' }}>Backlinks workbook</option>
+        <option value="pages" {{ 'selected' if kind == 'pages' }}>Website pages</option>
+      </select>
+    </div>
+  </div>
+</form>
+
+<div class="row g-3">
+  <div class="col-lg-5">
+    <div class="card">
+      <div class="card-header">Upload a workbook</div>
+      <div class="card-body">
+        <form method="post" action="/imports/preview" enctype="multipart/form-data" data-once>
+          {{ ui.csrf_field() }}
+          <div class="mb-3">
+            <label class="form-label" for="upload">XLSX or CSV file <span class="text-danger">*</span></label>
+            <input class="form-control" type="file" id="upload" name="upload" accept=".xlsx,.csv" required>
+            <div class="help-block">Every sheet is inspected. Column names are matched flexibly; unrecognised sheets are shown but skipped.</div>
+          </div>
+
+          <div class="fieldset-title">Default destination</div>
+          <div class="mb-2">
+            <label class="form-label" for="default_project_id">Default project</label>
+            <select class="form-select" id="default_project_id" name="default_project_id">
+              <option value="">Use the file's project column or sheet name</option>
+              {% for project in projects %}
+              <option value="{{ project.id }}">{{ project.name }}</option>
+              {% endfor %}
+            </select>
+            <div class="help-block">The October workbook has one sheet per project, so a default is optional.</div>
+          </div>
+          <div class="form-check mb-2">
+            <input class="form-check-input" type="checkbox" id="create_projects" name="create_projects" checked>
+            <label class="form-check-label" for="create_projects">Create missing projects</label>
+          </div>
+
+          <div class="fieldset-title">Placements</div>
+          <div class="row g-2 align-items-end">
+            <div class="col-6">
+              <label class="form-label" for="placements_per_target">Placements per target row</label>
+              <input class="form-control" type="number" min="0" max="100" id="placements_per_target" name="placements_per_target" value="3">
+            </div>
+            <div class="col-6">
+              <div class="form-check mb-2">
+                <input class="form-check-input" type="checkbox" id="generate_placements" name="generate_placements" checked>
+                <label class="form-check-label" for="generate_placements">Generate blank placements</label>
+              </div>
+            </div>
+          </div>
+          <div class="help-block mb-2">The October workbook has 194 target rows. 3 per row produces 582 planned slots, each marked <em>Needs Source URL</em> until a publisher URL is entered.</div>
+          <div class="form-check mb-3">
+            <input class="form-check-input" type="checkbox" id="use_keyword_as_anchor" name="use_keyword_as_anchor" checked>
+            <label class="form-check-label" for="use_keyword_as_anchor">Use primary keyword as expected anchor when blank</label>
+          </div>
+
+          <div class="fieldset-title">Duplicates</div>
+          <div class="mb-3">
+            <label class="form-label" for="duplicate_mode">Duplicate handling</label>
+            <select class="form-select" id="duplicate_mode" name="duplicate_mode">
+              <option value="flag">Flag duplicates and import them</option>
+              <option value="skip">Skip rows that already exist</option>
+              <option value="update">Update existing target page details</option>
+            </select>
+            <div class="help-block">Duplicates are never silently deleted. Every flagged row is recorded in the preview.</div>
+          </div>
+          <div class="form-check mb-3">
+            <input class="form-check-input" type="checkbox" id="allow_reimport" name="allow_reimport">
+            <label class="form-check-label" for="allow_reimport">Allow re-import of an identical file</label>
+          </div>
+
+          <button class="btn btn-brand w-100" type="submit">Preview import</button>
+          <div class="help-block mt-2">Nothing is written to projects until you review the preview and confirm the commit.</div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-7">
+    <!-- filter:fragment:start -->
+    <div data-filter-results aria-live="polite">
+    <div class="page-toolbar">
+      <div class="hint"><strong data-result-count>{{ page.total }}</strong> import batch{{ '' if page.total == 1 else 'es' }}</div>
+    </div>
+    <form method="post" action="/imports/delete" data-confirm="Move the selected batch(es) and their imported pages/links to Trash? You can restore them from Trash.">
+      {{ ui.csrf_field() }}
+      <div class="bulk-bar">
+        <div><span class="count" data-check-count>0</span> batch(es) selected</div>
+        <div class="bulk-counts">Deleting a batch moves its imported pages and links to Trash. Restore the batch from Trash to bring them back.</div>
+        <button class="btn btn-sm btn-outline-brand" type="submit" formaction="/imports/recrawl" data-check-submit disabled>Recrawl selected batches</button>
+        <button class="btn btn-sm btn-outline-danger" type="submit" data-check-submit disabled>Move selected batches to Trash</button>
+      </div>
+      <div class="card mb-3">
+        <div class="card-header">Import batches</div>
+        <div class="table-wrap">
+          <table class="table table-hover mb-0">
+            <thead>
+              <tr>
+                <th class="checkbox-cell"><input class="form-check-input" type="checkbox" data-check-all aria-label="Select all import batches on this page"></th>
+                <th>File</th><th>Status</th><th class="text-end">Rows</th><th class="text-end">Imported</th><th class="text-end">Duplicates</th><th class="text-end">Placements</th><th class="text-end">Created</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for batch in page.items %}
+              <tr>
+                <td class="checkbox-cell"><input class="form-check-input" type="checkbox" name="batch_ids" value="{{ batch.id }}" data-check-item aria-label="Select import {{ batch.file_name }}"></td>
+                <td class="url-cell">
+                  <a class="url" href="/imports/{{ batch.id }}">{{ batch.file_name|truncate_url(42) }}</a>
+                  <span class="meta">
+                    {% if batch.kind == 'pages' %}<span class="badge badge-info">Pages</span>{% else %}<span class="badge badge-neutral">Backlinks</span>{% endif %}
+                    {{ names.get(batch.project_id, "Multiple projects") }} · {{ batch.file_type|upper }}
+                  </span>
+                </td>
+                <td>
+                  {% if batch.status == 'completed' %}<span class="badge badge-success">Completed</span>
+                  {% elif batch.status == 'completed_with_errors' %}<span class="badge badge-attention">Completed with errors</span>
+                  {% elif batch.status == 'failed' %}<span class="badge badge-problem">Failed</span>
+                  {% elif batch.status == 'discarded' %}<span class="badge badge-neutral">Discarded</span>
+                  {% elif batch.status == 'undone' %}<span class="badge badge-neutral">Undone</span>
+                  {% else %}<span class="badge badge-pending">Preview</span>{% endif %}
+                </td>
+                <td class="text-end">{{ batch.total_rows }}</td>
+                <td class="text-end">{{ batch.imported_rows }}</td>
+                <td class="text-end">{{ batch.duplicate_rows }}</td>
+                <td class="text-end">{{ batch.placements_created }}</td>
+                <td class="text-end nowrap hint">{{ batch.created_at|dt }}</td>
+              </tr>
+              {% else %}
+              <tr><td colspan="8">{{ ui.empty_state("No imports yet", "Upload the October workbook to preview its sheet structure and row counts.") }}</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </form>
+
+    <div class="card">
+      <div class="card-header">Import rules</div>
+      <div class="card-body">
+        <ul class="mb-0 ps-3 hint" style="line-height:1.9">
+          <li>Target and source URLs are separate columns; a blank source URL creates a <em>Needs Source URL</em> placement, never a missing-backlink claim.</li>
+          <li>Simple 4-column format is supported: <strong>Sites, Keywords, Targetpages, Backlinks</strong>. If the sheet tab is named as the project, it will be used as the project name.</li>
+          <li>Multiple backlink rows for the same target page/project are supported — add one row per backlink.</li>
+          <li>Query strings are preserved. Fragments are ignored for matching.</li>
+          <li>Duplicate target rows are flagged and counted; confirm counts against the preview before committing.</li>
+          <li>An identical file checksum cannot be committed twice without the force re-import option.</li>
+          <li>The uploaded file is stored only for the pending preview and can be discarded safely.</li>
+        </ul>
+      </div>
+    </div>
+    {{ ui.pagination(page) }}
+    </div>
+    <!-- filter:fragment:end -->
+  </div>
+</div>
+{% endblock %}

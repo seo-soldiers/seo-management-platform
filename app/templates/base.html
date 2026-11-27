@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+{% import "macros.html" as ui with context %}
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf-token" content="{{ csrf_token }}">
+  <meta name="robots" content="noindex, nofollow">
+  <title>{{ page_title or "Dashboard" }} · {{ app_name }}</title>
+  <link rel="stylesheet" href="/static/vendor/bootstrap.min.css">
+  <link rel="stylesheet" href="/static/css/app.css?v={{ asset_version }}">
+  <link rel="icon" href="/favicon.ico">
+</head>
+<body class="app-body">
+<a class="skip-link" href="#main-content">Skip to main content</a>
+<div class="app-loading" id="app-loading" aria-hidden="true">
+  <div class="loading-card">
+    <span class="loading-spinner"></span>
+    <span>Working…</span>
+  </div>
+</div>
+
+<div class="layout">
+  <aside class="sidebar">
+    <a class="brand" href="/dashboard">
+      <img class="brand-logo" src="/static/img/freshora-logo.webp" alt="Freshora Digital Technologies">
+      <span class="brand-text">Backlinks Checker<small>{{ "Operations" if is_admin else "Publisher portal" }}</small></span>
+    </a>
+
+    <div class="project-switcher">
+      <label for="project-switcher">Project scope</label>
+      <select id="project-switcher" data-project-switcher>
+        {% if is_admin %}<option value="all" {{ 'selected' if not active_project }}>All projects</option>{% endif %}
+        {% for project in projects or [] %}
+        <option value="{{ project.id }}" {{ 'selected' if active_project and active_project.id == project.id }}>{{ project.name }}</option>
+        {% endfor %}
+      </select>
+      <div class="project-hint">
+        {% if active_project %}{{ active_project.name }}{% else %}{{ (projects or [])|length }} project(s){% endif %}
+      </div>
+    </div>
+
+    <button class="nav-section-toggle" type="button" data-nav-toggle aria-expanded="true" aria-controls="nav-backlink-module">
+      <span>Backlink module</span><span class="caret" aria-hidden="true">▾</span>
+    </button>
+    <nav class="nav flex-column nav-group" id="nav-backlink-module" aria-label="Backlink module">
+      <a class="nav-link {{ 'active' if active_path == '/dashboard' }}" href="/dashboard" {% if active_path == '/dashboard' %}aria-current="page"{% endif %}><span class="ico" aria-hidden="true">▣</span><span class="txt">Overview</span></a>
+      {% if is_admin or permissions['projects'] %}
+      <a class="nav-link {{ 'active' if active_path.startswith('/projects') }}" href="/projects" {% if active_path.startswith('/projects') %}aria-current="page"{% endif %}><span class="ico" aria-hidden="true">▤</span><span class="txt">Projects</span></a>
+      {% endif %}
+      {% if is_admin or (permissions['pages'] and permissions['pages_nav']) %}
+      <a class="nav-link {{ 'active' if active_path.startswith('/pages') }}" href="/pages" {% if active_path.startswith('/pages') %}aria-current="page"{% endif %}><span class="ico" aria-hidden="true">▥</span><span class="txt">Website pages</span></a>
+      {% endif %}
+      <a class="nav-link {{ 'active' if active_path.startswith('/submissions') }}" href="/submissions" {% if active_path.startswith('/submissions') %}aria-current="page"{% endif %}><span class="ico" aria-hidden="true">⇧</span><span class="txt">{{ "Submissions" if is_admin else "My submissions" }}</span></a>
+      {% if is_admin or permissions['coverage'] %}
+      <a class="nav-link {{ 'active' if active_path.startswith('/coverage') }}" href="/coverage" {% if active_path.startswith('/coverage') %}aria-current="page"{% endif %}><span class="ico" aria-hidden="true">◎</span><span class="txt">Coverage</span></a>
+      {% endif %}
+      {% if is_admin or permissions['rechecks'] %}
+      <a class="nav-link {{ 'active' if active_path.startswith('/rechecks') }}" href="/rechecks" {% if active_path.startswith('/rechecks') %}aria-current="page"{% endif %}><span class="ico" aria-hidden="true">⟳</span><span class="txt">Recrawl review</span></a>
+      {% endif %}
+      {% if is_admin %}
+      <a class="nav-link {{ 'active' if active_path.startswith('/crawler') }}" href="/crawler" {% if active_path.startswith('/crawler') %}aria-current="page"{% endif %}><span class="ico" aria-hidden="true">🕷</span><span class="txt">Site crawler</span></a>
+      <a class="nav-link {{ 'active' if active_path.startswith('/http-checker') }}" href="/http-checker" {% if active_path.startswith('/http-checker') %}aria-current="page"{% endif %}><span class="ico" aria-hidden="true">↯</span><span class="txt">HTTP checker</span></a>
+      <a class="nav-link {{ 'active' if active_path.startswith('/imports') }}" href="/imports" {% if active_path.startswith('/imports') %}aria-current="page"{% endif %}><span class="ico" aria-hidden="true">⇩</span><span class="txt">Bulk import</span></a>
+      <a class="nav-link {{ 'active' if active_path.startswith('/backlink-checker') }}" href="/backlink-checker" {% if active_path.startswith('/backlink-checker') %}aria-current="page"{% endif %}><span class="ico" aria-hidden="true">🔗</span><span class="txt">Backlink checker</span></a>
+      <a class="nav-link {{ 'active' if active_path.startswith('/history') }}" href="/history" {% if active_path.startswith('/history') %}aria-current="page"{% endif %}><span class="ico" aria-hidden="true">≡</span><span class="txt">Scan history</span></a>
+      <a class="nav-link {{ 'active' if active_path.startswith('/schedules') }}" href="/schedules" {% if active_path.startswith('/schedules') %}aria-current="page"{% endif %}><span class="ico" aria-hidden="true">◷</span><span class="txt">Schedules</span></a>
+      <a class="nav-link {{ 'active' if active_path.startswith('/reports') }}" href="/reports" {% if active_path.startswith('/reports') %}aria-current="page"{% endif %}><span class="ico" aria-hidden="true">⤓</span><span class="txt">Reports</span></a>
+      <a class="nav-link {{ 'active' if active_path.startswith('/scorecard') }}" href="/scorecard" {% if active_path.startswith('/scorecard') %}aria-current="page"{% endif %}><span class="ico" aria-hidden="true">◉</span><span class="txt">Link impact</span></a>
+      <a class="nav-link {{ 'active' if active_path.startswith('/payouts') }}" href="/payouts" {% if active_path.startswith('/payouts') %}aria-current="page"{% endif %}><span class="ico" aria-hidden="true">₹</span><span class="txt">Payments</span></a>
+      <a class="nav-link {{ 'active' if active_path.startswith('/users') }}" href="/users" {% if active_path.startswith('/users') %}aria-current="page"{% endif %}><span class="ico" aria-hidden="true">☺</span><span class="txt">Users</span></a>
+      <a class="nav-link {{ 'active' if active_path.startswith('/trash') }}" href="/trash" {% if active_path.startswith('/trash') %}aria-current="page"{% endif %}><span class="ico" aria-hidden="true">⌫</span><span class="txt">Trash</span></a>
+      <a class="nav-link {{ 'active' if active_path.startswith('/settings') }}" href="/settings" {% if active_path.startswith('/settings') %}aria-current="page"{% endif %}><span class="ico" aria-hidden="true">⚙</span><span class="txt">Settings</span></a>
+      <a class="nav-link {{ 'active' if active_path.startswith('/settings/permissions') }}" href="/settings/permissions" {% if active_path.startswith('/settings/permissions') %}aria-current="page"{% endif %}><span class="ico" aria-hidden="true">◐</span><span class="txt">Visibility &amp; permissions</span></a>
+      {% elif permissions['payments'] %}
+      <a class="nav-link {{ 'active' if active_path.startswith('/payments') }}" href="/payments" {% if active_path.startswith('/payments') %}aria-current="page"{% endif %}><span class="ico" aria-hidden="true">₹</span><span class="txt">My payments</span></a>
+      {% endif %}
+      <a class="nav-link {{ 'active' if active_path.startswith('/help') }}" href="/help" {% if active_path.startswith('/help') %}aria-current="page"{% endif %}><span class="ico" aria-hidden="true">?</span><span class="txt">Help</span></a>
+    </nav>
+
+    {% if is_admin %}
+    <button class="nav-section-toggle" type="button" data-nav-toggle aria-expanded="true" aria-controls="nav-seo-report-module">
+      <span>SEO report module</span><span class="caret" aria-hidden="true">▾</span>
+    </button>
+    <nav class="nav flex-column nav-group" id="nav-seo-report-module" aria-label="SEO report module">
+      <a class="nav-link {{ 'active' if active_path == '/seo-reports' or active_path.startswith('/seo-reports/projects/') }}" href="/seo-reports" {% if active_path == '/seo-reports' or active_path.startswith('/seo-reports/projects/') %}aria-current="page"{% endif %}><span class="ico" aria-hidden="true">▤</span><span class="txt">Projects</span></a>
+      <a class="nav-link {{ 'active' if active_path.startswith('/seo-reports/team-members') }}" href="/seo-reports/team-members" {% if active_path.startswith('/seo-reports/team-members') %}aria-current="page"{% endif %}><span class="ico" aria-hidden="true">☺</span><span class="txt">Team Members</span></a>
+      <a class="nav-link {{ 'active' if active_path.startswith('/seo-reports/impressions') }}" href="/seo-reports/impressions" {% if active_path.startswith('/seo-reports/impressions') %}aria-current="page"{% endif %}><span class="ico" aria-hidden="true">📈</span><span class="txt">Impressions</span></a>
+    </nav>
+    {% endif %}
+
+    <div class="sidebar-footer">
+      <div>Signed in as <strong>{{ display_name or username or "—" }}</strong></div>
+      <div class="mt-1">{{ "Administrator" if is_admin else "Publisher" }}</div>
+    </div>
+  </aside>
+
+  <div class="main">
+    <header class="topbar">
+      <button class="btn btn-sm btn-outline-secondary sidebar-toggle" type="button" data-sidebar-toggle aria-label="Toggle sidebar">☰</button>
+      <div class="topbar-title">
+        <h1>{{ page_title or "Overview" }}</h1>
+        <div class="subtitle">
+          {% if active_project %}
+            <span class="scope-dot"></span>{{ active_project.name }}
+          {% else %}
+            <span class="scope-dot all"></span>All projects · {{ "full access" if is_admin else "your projects" }}
+          {% endif %}
+          {% if preset is defined and preset %}· {{ label }}{% endif %}
+        </div>
+      </div>
+      <div class="topbar-actions no-print">
+        {% block header_actions %}{% endblock %}
+        <span class="user-chip"><span class="avatar">{{ (username or 'U')[:1]|upper }}</span><span class="user-name">{{ display_name or username }}</span></span>
+        <form method="post" action="/logout" class="m-0">
+          {{ ui.csrf_field() }}
+          <button class="btn btn-sm btn-outline-secondary" type="submit">Sign out</button>
+        </form>
+      </div>
+    </header>
+
+    <main class="content" id="main-content">
+      <div class="toast-stack" id="toast-stack" aria-live="polite" aria-atomic="false">
+        {% for message in flashes %}
+        <div class="alert alert-{{ message.category }} alert-dismissible fade show" role="alert" {% if message.category == 'success' %}data-auto-dismiss{% endif %}>
+          {{ message.message }}
+          <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+        </div>
+        {% endfor %}
+      </div>
+
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+</div>
+<script src="/static/vendor/bootstrap.bundle.min.js"></script>
+<script src="/static/vendor/chart.umd.min.js"></script>
+<script src="/static/js/app.js?v={{ asset_version }}"></script>
+<script src="/static/js/filters.js?v={{ asset_version }}"></script>
+<script src="/static/js/inline-edit.js?v={{ asset_version }}"></script>
+{% if is_admin %}
+<div id="active-run-card" class="active-run-card" style="display:none" aria-live="polite">
+  <div class="active-run-card__head">
+    <span class="active-run-card__title" id="active-run-title">Verification running</span>
+    <a class="active-run-card__link" id="active-run-link" href="/backlink-checker">View</a>
+  </div>
+  <div class="active-run-card__meta" id="active-run-meta"></div>
+  <div class="active-run-card__bar"><div class="active-run-card__fill" id="active-run-fill" style="width:0%"></div></div>
+</div>
+<script>
+(() => {
+  const card = document.getElementById('active-run-card');
+  if (!card) return;
+  const title = document.getElementById('active-run-title');
+  const meta = document.getElementById('active-run-meta');
+  const fill = document.getElementById('active-run-fill');
+  const link = document.getElementById('active-run-link');
+  let timer = null;
+  async function poll() {
+    try {
+      const r = await fetch('/backlink-checker/active-run', {credentials: 'same-origin', headers: {'Accept':'application/json'}});
+      if (!r.ok) { card.style.display = 'none'; if (r.status === 401 || r.status === 403) { clearInterval(timer); } return; }
+      const d = await r.json();
+      if (!d.active) { card.style.display = 'none'; return; }
+      title.textContent = d.label || 'Backlink verification';
+      meta.textContent = `${d.checked}/${d.total} checked · ${d.found} found · ${d.missing} missing · ${d.attention} attention`;
+      fill.style.width = Math.max(0, Math.min(100, d.percent || 0)) + '%';
+      link.href = d.url || '/backlink-checker';
+      card.style.display = 'block';
+    } catch (_) { /* ignore transient errors */ }
+  }
+  poll();
+  timer = setInterval(poll, 5000);
+})();
+</script>
+{% endif %}
+{% block scripts %}{% endblock %}
+</body>
+</html>
