@@ -95,6 +95,8 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+    healthcheck:
+      disable: true
     command: ["sh", "-c", "rq worker --url \"$${REDIS_URL}\" \"$${QUEUE_NAME:-backlinks}\""]
     environment:
       APP_ENV: ${APP_ENV:-development}
@@ -122,6 +124,8 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+    healthcheck:
+      disable: true
     command: ["python", "-m", "app.cli", "scheduler"]
     environment:
       APP_ENV: ${APP_ENV:-development}
