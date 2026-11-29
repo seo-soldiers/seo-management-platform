@@ -28,6 +28,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+    restart: "no"
     command: ["alembic", "upgrade", "head"]
     environment:
       APP_ENV: ${APP_ENV:-development}
