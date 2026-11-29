@@ -38,7 +38,7 @@ def build_engine(database_url: str) -> Engine:
     kwargs: dict = {"pool_pre_ping": True, "future": True}
     if database_url.startswith("sqlite"):
         _prepare_sqlite_path(database_url)
-        kwargs["connect_args"] = {"check_same_thread": False, "timeout": 30}
+        kwargs["connect_args"] = {"check_same_thread": False, "timeout": 5}
         engine = create_engine(database_url, **kwargs)
 
         @event.listens_for(engine, "connect")

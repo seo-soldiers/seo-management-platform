@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% import "macros.html" as ui with context %}
+{% block header_actions %}
+<a class="btn btn-sm btn-outline-secondary" href="/seo-reports">Back to Projects</a>
+<a class="btn btn-sm btn-outline-secondary" href="/seo-reports/projects/{{ project.id }}/rankings">Ranking Tracking</a>
+<a class="btn btn-sm btn-outline-secondary" href="/seo-reports/projects/{{ project.id }}/rankings/history">Overall History</a>
+<a class="btn btn-sm btn-outline-secondary" href="/seo-reports/projects/{{ project.id }}/not-ranking/export?fmt=csv{% if q %}&q={{ q|urlencode }}{% endif %}">Download CSV</a>
+<button class="btn btn-sm btn-outline-secondary" type="button" id="copyNotRankingSheetBtn">Copy Google Sheet format</button>
+{% endblock %}
+{% block content %}
+<div class="hint mb-3">{{ project.name }}{% if project.website_url %} · {{ project.website_url }}{% endif %}</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-sm-6 col-xl-3"><div class="card h-100"><div class="card-body py-3"><div class="hint mb-1">Total</div><div class="fs-4 fw-semibold">{{ total_count }}</div></div></div></div>
+  <div class="col-sm-6 col-xl-3"><div class="card h-100 border-danger"><div class="card-body py-3"><div class="hint mb-1">Not Ranking</div><div class="fs-4 fw-semibold text-danger">{{ counts.not_ranking }}</div></div></div></div>
+  <div class="col-sm-6 col-xl-3"><div class="card h-100 border-warning"><div class="card-body py-3"><div class="hint mb-1">Optimized</div><div class="fs-4 fw-semibold text-warning">{{ counts.optimized }}</div></div></div></div>
+  <div class="col-sm-6 col-xl-3"><div class="card h-100 border-success"><div class="card-body py-3"><div class="hint mb-1">Ranked</div><div class="fs-4 fw-semibold text-success">{{ counts.ranked }}</div></div></div></div>
+</div>
+
+<div class="card mb-3">
+  <div class="card-body">
+    <form method="get" action="/seo-reports/projects/{{ project.id }}/not-ranking" class="row g-2 align-items-end js-auto-filter">
+      <div class="col-12 col-md-4">
+        <label class="form-label mb-1 small fw-semibold" for="q">Search</label>
+        <input class="form-control form-control-sm" id="q" name="q" value="{{ q }}" placeholder="Search URL or keyword..." autocomplete="off">
+      </div>
+      <div class="col-12 col-md-auto ms-md-auto">
+        <div class="small text-muted">Total: <span class="fw-semibold">{{ total_count }}</span></div>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-body p-0">
+    <div class="table-responsive">
+      <table class="table table-hover align-middle mb-0" id="notRankingTable">
+        <thead><tr>
+          <th>URL</th>
+          <th>Keyword</th>
+          <th>Last SERP</th>
+          <th>Status</th>
+          <th>Status Updated</th>
+        </tr></thead>
+        <tbody>
+          {% for row in rows %}
+          {% set t = row.target %}{% set lu = row.latest %}
+          {% set st = row.status %}
+          <tr>
+            <td class="small"><a href="{{ t.url }}" target="_blank" rel="noopener">{{ t.url }}</a></td>
+            <td class="fw-semibold">{{ t.keyword }}</td>
+            <td>{{ lu.checked_date.strftime('%Y-%m-%d') if lu else '—' }}</td>
+            <td>
+              <select class="form-select form-select-sm js-not-ranking-status {% if st=='ranked' %}bg-success text-white{% elif st=='optimized' %}bg-warning text-dark{% else %}bg-danger text-white{% endif %}" data-url="/seo-reports/projects/{{ project.id }}/not-ranking/{{ t.id }}/status" style="min-width:160px; {% if st=='ranked' %}background-color:#198754;color:#fff;{% elif st=='optimized' %}background-color:#ffc107;color:#212529;{% else %}background-color:#dc3545;color:#fff;{% endif %}">
+                <option value="not_ranking" {% if st == 'not_ranking' %}selected{% endif %}>Not Ranking</option>
+                <option value="optimized" {% if st == 'optimized' %}selected{% endif %}>Optimized</option>
+                <option value="ranked" {% if st == 'ranked' %}selected{% endif %}>Ranked</option>
+              </select>
+              <div class="small text-muted js-status-msg"></div>
+            </td>
+            <td>
+              <input type="date" class="form-control form-control-sm js-status-updated-input" value="{{ (lu.status_date or lu.checked_date).strftime('%Y-%m-%d') if lu and (lu.status_date or lu.checked_date) else '' }}" max="{{ today }}" data-status-url="/seo-reports/projects/{{ project.id }}/not-ranking/{{ t.id }}/status" style="min-width:150px">
+            </td>
+          </tr>
+          {% endfor %}
+          {% if not rows %}
+          <tr><td colspan="5" class="p-4 hint">No not-ranking keywords found.</td></tr>
+          {% endif %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script defer src="/static/js/seo-reports.js?v=60"></script>
+{% endblock %}
+
+
+
+
+
+
+

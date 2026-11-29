@@ -1,0 +1,312 @@
+{% extends "base.html" %}
+{% import "macros.html" as ui with context %}
+{% macro pct(v) -%}
+  {%- if v is none or v == '' or v == '-' -%}-{%- else -%}
+    {%- set s = v|string -%}
+    {%- set t = s|replace(',','')|replace('.','')|replace('-','') -%}
+    {%- if s.endswith('%') -%}{{ s }}{%- elif t.isdigit() -%}{{ s }}%{%- else -%}{{ s }}{%- endif -%}
+  {%- endif -%}
+{%- endmacro %}
+{% macro metric_card(label, value, change) -%}
+  <div class="col-sm-6 col-xl-3">
+    <div class="card h-100">
+      <div class="card-body py-3">
+        <div class="hint mb-1">{{ label }}</div>
+        <div class="d-flex align-items-baseline gap-2">
+          <div class="fs-4 fw-semibold mb-0">{{ value if value not in [none, '', '-'] else '-' }}</div>
+          {% if change is not none %}
+            {% if change > 0 %}
+              <span class="small fw-semibold text-success">+{{ change }}%</span>
+            {% elif change < 0 %}
+              <span class="small fw-semibold text-danger">{{ change }}%</span>
+            {% else %}
+              <span class="small fw-semibold text-muted">0%</span>
+            {% endif %}
+          {% endif %}
+        </div>
+      </div>
+    </div>
+  </div>
+{%- endmacro %}
+{% block header_actions %}
+{% if selected_project %}
+<a class="btn btn-sm btn-outline-secondary" href="/seo-reports/dabl/view?project_id={{ selected_project.id }}">View</a>
+<a class="btn btn-sm btn-outline-secondary d-inline-flex align-items-center gap-1" href="/seo-reports/dabl/export?project_id={{ selected_project.id }}&fmt=xlsx" title="Export Excel" aria-label="Export Excel">
+    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 16 16" aria-hidden="true"><path d="M.5 9.9a.5.5 0 0 1 .5.5v2.5a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-2.5a.5.5 0 0 1 1 0v2.5a2 2 0 0 1-2 2H2a2 2 0 0 1-2-2v-2.5a.5.5 0 0 1 .5-.5"/><path d="M7.646 11.854a.5.5 0 0 0 .708 0l3-3a.5.5 0 0 0-.708-.708L8.5 10.293V1.5a.5.5 0 0 0-1 0v8.793L5.354 8.146a.5.5 0 1 0-.708.708z"/></svg>
+    <span class="d-none d-sm-inline">Export Excel</span>
+  </a>
+{% endif %}
+<button class="btn btn-sm btn-brand" type="button" data-bs-toggle="modal" data-bs-target="#dablModal">Add DA / BL</button>
+{% endblock %}
+{% block content %}
+<div class="card mb-3">
+  <div class="card-body">
+    <div class="row g-2 align-items-end">
+      <div class="col-12 col-md-4">
+        <label class="form-label mb-1 small fw-semibold" for="dablProjectSelect">Project</label>
+        <select id="dablProjectSelect" class="form-select form-select-sm">
+          {% for p in projects %}
+          <option value="{{ p.id }}" {% if selected_project and p.id == selected_project.id %}selected{% endif %}>{{ p.name }}</option>
+          {% endfor %}
+          {% if not projects %}<option value="">No projects</option>{% endif %}
+        </select>
+      </div>
+      <div class="col-12 col-md-8">
+        <div class="hint mb-0">Track Domain Authority and Backlinks manually. Check DA via Moz and backlinks via Ahrefs, then record here. Values like <code>292k</code>, <code>5.3k</code>, or <code>-</code> are accepted.</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+{% if selected_project %}
+<div class="row g-3 mb-3 align-items-stretch">
+  <div class="col-12 col-xl-2">
+    <div class="card h-100">
+      <div class="card-body py-3 d-flex flex-column justify-content-center align-items-center text-center">
+        <div class="hint mb-1">DA</div>
+        {% set da_val = latest.domain_authority if latest and latest.domain_authority is not none else '-' %}
+        {% set da_ch = latest_changes.get('domain_authority') %}
+        <div class="fw-bold mb-1" style="font-size:2.5rem;line-height:1;">{{ da_val }}</div>
+        {% if da_ch is not none %}
+          {% if da_ch > 0 %}<span class="small fw-semibold text-success">+{{ da_ch }}%</span>
+          {% elif da_ch < 0 %}<span class="small fw-semibold text-danger">{{ da_ch }}%</span>
+          {% else %}<span class="small fw-semibold text-muted">0%</span>{% endif %}
+        {% endif %}
+      </div>
+    </div>
+  </div>
+  <div class="col-12 col-xl-10">
+    <div class="fw-semibold small text-muted mb-2">WWW</div>
+    <div class="row g-3 mb-3">
+      {{ metric_card('Backlinks', latest.backlinks if latest else '-', latest_changes.get('backlinks')) }}
+      {{ metric_card('BL Dofollow', pct(latest.backlinks_dofollow) if latest else '-', latest_changes.get('backlinks_dofollow')) }}
+      {{ metric_card('RD', latest.referring_domains if latest else '-', latest_changes.get('referring_domains')) }}
+      {{ metric_card('RD Dofollow', pct(latest.referring_domains_dofollow) if latest else '-', latest_changes.get('referring_domains_dofollow')) }}
+    </div>
+    <div class="fw-semibold small text-muted mb-2">No WWW</div>
+    <div class="row g-3">
+      {{ metric_card('Backlinks', latest.backlinks_nowww if latest else '-', latest_changes.get('backlinks_nowww')) }}
+      {{ metric_card('BL Dofollow', pct(latest.backlinks_dofollow_nowww) if latest else '-', latest_changes.get('backlinks_dofollow_nowww')) }}
+      {{ metric_card('RD', latest.referring_domains_nowww if latest else '-', latest_changes.get('referring_domains_nowww')) }}
+      {{ metric_card('RD Dofollow', pct(latest.referring_domains_dofollow_nowww) if latest else '-', latest_changes.get('referring_domains_dofollow_nowww')) }}
+    </div>
+  </div>
+</div>
+
+<div class="card mb-3">
+  <div class="card-header fw-semibold">DA / Backlinks Trend</div>
+  <div class="card-body">
+    {% if chart_labels %}
+    <canvas id="dablChart" height="90"></canvas>
+    {% else %}
+    <p class="hint mb-0">No DA/BL data yet. Click <strong>Add DA / BL</strong> to start tracking.</p>
+    {% endif %}
+  </div>
+</div>
+
+<div class="card mb-3">
+  <div class="card-header fw-semibold">All Projects DA Overview</div>
+  <div class="card-body p-0">
+    <div class="table-responsive">
+      <table class="table table-hover align-middle mb-0">
+        <thead><tr><th>Project</th><th>Latest Date</th><th class="text-end">DA</th><th class="text-end">Change</th><th class="text-end">Backlinks</th><th class="text-end">RD</th></tr></thead>
+        <tbody>
+          {% for s in project_summaries %}
+          {% set lr = s.latest %}
+          <tr class="{{ 'table-active' if selected_project and s.project.id == selected_project.id }}">
+            <td class="fw-semibold"><a href="/seo-reports/dabl?project_id={{ s.project.id }}">{{ s.project.name }}</a></td>
+            <td>{{ lr.date.strftime('%d-%b-%Y') if lr else '-' }}</td>
+            <td class="text-end fw-semibold">{{ lr.domain_authority if lr and lr.domain_authority is not none else '-' }}</td>
+            <td class="text-end">
+              {% if s.da_change is none %}<span class="text-muted">-</span>
+              {% elif s.da_change > 0 %}<span class="text-success fw-semibold">+{{ s.da_change }}%</span>
+              {% elif s.da_change < 0 %}<span class="text-danger fw-semibold">{{ s.da_change }}%</span>
+              {% else %}<span class="text-muted">0%</span>{% endif %}
+            </td>
+            <td class="text-end">{{ lr.backlinks if lr and lr.backlinks else '-' }}</td>
+            <td class="text-end">{{ lr.referring_domains if lr and lr.referring_domains else '-' }}</td>
+          </tr>
+          {% endfor %}
+          {% if not project_summaries %}<tr><td colspan="6" class="p-3 hint">No projects.</td></tr>{% endif %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-header d-flex justify-content-between align-items-center gap-2 flex-wrap">
+    <span class="fw-semibold">DA / Backlink Entries - {{ selected_project.name }}</span>
+    <div class="d-flex align-items-center gap-2">
+      <span class="small text-muted" id="dablSelectedCount">0 selected</span>
+      <form method="post" action="/seo-reports/dabl/bulk-delete" id="dablBulkDeleteForm" class="m-0 js-dabl-bulk-delete">
+        {{ ui.csrf_field() }}
+        <input type="hidden" name="project_id" value="{{ selected_project.id }}">
+        <button type="submit" class="btn btn-sm btn-outline-danger d-inline-flex align-items-center gap-1" id="dablBulkDeleteBtn" disabled title="Delete selected entries" aria-label="Delete selected entries">
+          <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" fill="currentColor" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 5.5A.5.5 0 0 1 6 6v6a.5.5 0 0 1-1 0V6a.5.5 0 0 1 .5-.5m2.5 0a.5.5 0 0 1 .5.5v6a.5.5 0 0 1-1 0V6a.5.5 0 0 1 .5-.5m3 .5a.5.5 0 0 0-1 0v6a.5.5 0 0 0 1 0z"/><path d="M14.5 3a1 1 0 0 1-1 1H13v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V4h-.5a1 1 0 0 1-1-1V2a1 1 0 0 1 1-1H6a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1h3.5a1 1 0 0 1 1 1zM4.118 4 4 4.059V13a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1V4.059L11.882 4zM2.5 3h11V2h-11z"/></svg>
+          <span>Delete Selected</span>
+        </button>
+      </form>
+    </div>
+  </div>
+  <div class="card-body p-0">
+    <div class="table-responsive">
+      <table class="table table-hover align-middle mb-0" id="dablTable">
+        <thead class="table-light">
+          <tr>
+            <th rowspan="2" style="width:42px" class="text-center">
+              <input class="form-check-input" type="checkbox" id="dablSelectAll" title="Select all entries" aria-label="Select all entries">
+            </th>
+            <th rowspan="2">Date</th>
+            <th colspan="5" class="text-center border-start">WWW</th>
+            <th colspan="4" class="text-center border-start">No WWW</th>
+            <th rowspan="2" class="text-end border-start">Action</th>
+          </tr>
+          <tr>
+            <th class="border-start">DA</th><th>BL</th><th>BL Dofollow</th><th>RD</th><th>RD Dofollow</th>
+            <th class="border-start">BL</th><th>BL Dofollow</th><th>RD</th><th>RD Dofollow</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for r in entries %}
+          <tr>
+            <td class="text-center">
+              <input class="form-check-input js-dabl-select" type="checkbox" name="entry_ids" value="{{ r.id }}" form="dablBulkDeleteForm" aria-label="Select entry {{ r.date.strftime('%d-%b-%Y') }}">
+            </td>
+            <td>{{ r.date.strftime('%d-%b-%Y') }}</td>
+            <td class="fw-semibold border-start">{{ r.domain_authority if r.domain_authority is not none else '-' }}</td>
+            <td>{{ r.backlinks or '-' }}</td>
+            <td>{{ pct(r.backlinks_dofollow) }}</td>
+            <td>{{ r.referring_domains or '-' }}</td>
+            <td>{{ pct(r.referring_domains_dofollow) }}</td>
+            <td class="border-start">{{ r.backlinks_nowww or '-' }}</td>
+            <td>{{ pct(r.backlinks_dofollow_nowww) }}</td>
+            <td>{{ r.referring_domains_nowww or '-' }}</td>
+            <td>{{ pct(r.referring_domains_dofollow_nowww) }}</td>
+            <td class="text-end border-start">
+              <div class="d-inline-flex gap-1">
+                <button class="btn btn-sm btn-outline-secondary icon-btn js-edit-dabl" type="button" data-bs-toggle="modal" data-bs-target="#dablModal"
+                  data-id="{{ r.id }}" data-project="{{ r.project_id }}" data-date="{{ r.date.isoformat() }}"
+                  data-domain_authority="{{ r.domain_authority if r.domain_authority is not none else '' }}"
+                  data-backlinks="{{ r.backlinks or '' }}"
+                  data-backlinks_dofollow="{{ r.backlinks_dofollow or '' }}"
+                  data-referring_domains="{{ r.referring_domains or '' }}"
+                  data-referring_domains_dofollow="{{ r.referring_domains_dofollow or '' }}"
+                  data-domain_authority_nowww="{{ r.domain_authority_nowww if r.domain_authority_nowww is not none else '' }}"
+                  data-backlinks_nowww="{{ r.backlinks_nowww or '' }}"
+                  data-backlinks_dofollow_nowww="{{ r.backlinks_dofollow_nowww or '' }}"
+                  data-referring_domains_nowww="{{ r.referring_domains_nowww or '' }}"
+                  data-referring_domains_dofollow_nowww="{{ r.referring_domains_dofollow_nowww or '' }}" title="Edit" aria-label="Edit">
+                  <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" fill="currentColor" viewBox="0 0 16 16" aria-hidden="true"><path d="M12.146.146a.5.5 0 0 1 .708 0l3 3a.5.5 0 0 1 0 .708l-10 10a.5.5 0 0 1-.168.11l-5 2a.5.5 0 0 1-.65-.65l2-5a.5.5 0 0 1 .11-.168zM11.207 2.5 13.5 4.793 14.793 3.5 12.5 1.207zm1.586 3L10.5 3.207 4 9.707V10h.5a.5.5 0 0 1 .5.5v.5h.5a.5.5 0 0 1 .5.5v.5h.293z"/></svg>
+                </button>
+                <form method="post" action="/seo-reports/dabl/{{ r.id }}/delete" class="d-inline js-delete-dabl">
+                  {{ ui.csrf_field() }}
+                  <button class="btn btn-sm btn-outline-danger icon-btn" type="submit" title="Delete" aria-label="Delete">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" fill="currentColor" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 5.5A.5.5 0 0 1 6 6v6a.5.5 0 0 1-1 0V6a.5.5 0 0 1 .5-.5m2.5 0a.5.5 0 0 1 .5.5v6a.5.5 0 0 1-1 0V6a.5.5 0 0 1 .5-.5m3 .5a.5.5 0 0 0-1 0v6a.5.5 0 0 0 1 0z"/><path d="M14.5 3a1 1 0 0 1-1 1H13v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V4h-.5a1 1 0 0 1-1-1V2a1 1 0 0 1 1-1H6a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1h3.5a1 1 0 0 1 1 1zM4.118 4 4 4.059V13a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1V4.059L11.882 4zM2.5 3h11V2h-11z"/></svg>
+                  </button>
+                </form>
+              </div>
+            </td>
+          </tr>
+          {% endfor %}
+          {% if not entries %}
+          <tr><td colspan="12" class="p-4 hint">No DA/BL entries added yet.</td></tr>
+          {% endif %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% else %}
+<div class="card"><div class="card-body"><p class="hint mb-0">No SEO report projects found. Create a project first.</p></div></div>
+{% endif %}
+
+<div class="modal fade" id="dablModal" tabindex="-1" aria-labelledby="dablModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-xl">
+    <div class="modal-content">
+      <form method="post" action="/seo-reports/dabl/bulk" id="dablForm">
+        {{ ui.csrf_field() }}
+        <input type="hidden" name="project_id" id="dabl_project_id_hidden" value="{{ selected_project.id if selected_project else '' }}">
+        <div class="modal-header">
+          <h5 class="modal-title" id="dablModalLabel">Add DA / Backlinks</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <div id="dablBulkSection">
+            <div class="row g-2 align-items-end mb-3">
+              <div class="col-sm-4">
+                <label class="form-label mb-1 small fw-semibold" for="dabl_bulk_date">Date <span class="text-danger">*</span></label>
+                <input class="form-control form-control-sm" id="dabl_bulk_date" name="date_value" type="date" required>
+              </div>
+              <div class="col-sm-8"><div class="hint mb-0">Enter values per project. Leave a project's fields blank to skip it. Existing values for that date load automatically.</div></div>
+            </div>
+            <div class="table-responsive border rounded">
+              <table class="table table-sm align-middle mb-0" style="min-width:980px">
+                <thead class="table-light">
+                  <tr>
+                    <th rowspan="2" style="min-width:180px">Project</th>
+                    <th colspan="5" class="text-center border-start">WWW</th>
+                    <th colspan="4" class="text-center border-start">No WWW</th>
+                  </tr>
+                  <tr>
+                    <th class="border-start">DA</th><th>BL</th><th>BL Dofollow</th><th>RD</th><th>RD Dofollow</th>
+                    <th class="border-start">BL</th><th>BL Dofollow</th><th>RD</th><th>RD Dofollow</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {% for p in projects %}
+                  <tr>
+                    <td class="fw-semibold">{{ p.name }}</td>
+                    <td class="border-start"><input class="form-control form-control-sm dabl-bulk" style="width:7ch;min-width:7ch;padding-left:.25rem;padding-right:.25rem" data-project-id="{{ p.id }}" data-field="domain_authority" name="domain_authority_{{ p.id }}" type="number" min="0" max="100"></td>
+                    <td><input class="form-control form-control-sm dabl-bulk" style="width:7ch;min-width:7ch;padding-left:.25rem;padding-right:.25rem" data-project-id="{{ p.id }}" data-field="backlinks" name="backlinks_{{ p.id }}" type="text"></td>
+                    <td><input class="form-control form-control-sm dabl-bulk" style="width:7ch;min-width:7ch;padding-left:.25rem;padding-right:.25rem" data-project-id="{{ p.id }}" data-field="backlinks_dofollow" name="backlinks_dofollow_{{ p.id }}" type="text" placeholder="45"></td>
+                    <td><input class="form-control form-control-sm dabl-bulk" style="width:7ch;min-width:7ch;padding-left:.25rem;padding-right:.25rem" data-project-id="{{ p.id }}" data-field="referring_domains" name="referring_domains_{{ p.id }}" type="text"></td>
+                    <td><input class="form-control form-control-sm dabl-bulk" style="width:7ch;min-width:7ch;padding-left:.25rem;padding-right:.25rem" data-project-id="{{ p.id }}" data-field="referring_domains_dofollow" name="referring_domains_dofollow_{{ p.id }}" type="text" placeholder="45"></td>
+                    <td class="border-start"><input class="form-control form-control-sm dabl-bulk" style="width:7ch;min-width:7ch;padding-left:.25rem;padding-right:.25rem" data-project-id="{{ p.id }}" data-field="backlinks_nowww" name="backlinks_nowww_{{ p.id }}" type="text"></td>
+                    <td><input class="form-control form-control-sm dabl-bulk" style="width:7ch;min-width:7ch;padding-left:.25rem;padding-right:.25rem" data-project-id="{{ p.id }}" data-field="backlinks_dofollow_nowww" name="backlinks_dofollow_nowww_{{ p.id }}" type="text" placeholder="45"></td>
+                    <td><input class="form-control form-control-sm dabl-bulk" style="width:7ch;min-width:7ch;padding-left:.25rem;padding-right:.25rem" data-project-id="{{ p.id }}" data-field="referring_domains_nowww" name="referring_domains_nowww_{{ p.id }}" type="text"></td>
+                    <td><input class="form-control form-control-sm dabl-bulk" style="width:7ch;min-width:7ch;padding-left:.25rem;padding-right:.25rem" data-project-id="{{ p.id }}" data-field="referring_domains_dofollow_nowww" name="referring_domains_dofollow_nowww_{{ p.id }}" type="text" placeholder="45"></td>
+                  </tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div id="dablSingleSection" class="d-none">
+            <div class="row g-2">
+              <div class="col-md-4"><label class="form-label">Project</label><select class="form-select" id="dabl_project" name="project_id_single" disabled>{% for p in projects %}<option value="{{ p.id }}" {% if selected_project and p.id == selected_project.id %}selected{% endif %}>{{ p.name }}</option>{% endfor %}</select></div>
+              <div class="col-md-4"><label class="form-label">Date</label><input class="form-control" id="dabl_date" name="date_value" type="date" disabled></div>
+            </div>
+            <hr>
+            <div class="row g-2">
+              <div class="col-12"><div class="fw-semibold small mb-1">With WWW</div></div>
+              <div class="col-md-2"><label class="form-label small">DA</label><input class="form-control" id="dabl_domain_authority" name="domain_authority" type="number" min="0" max="100" disabled></div>
+              <div class="col-md-2"><label class="form-label small">Backlinks</label><input class="form-control" id="dabl_backlinks" name="backlinks" type="text" disabled></div>
+              <div class="col-md-2"><label class="form-label small">BL Dofollow</label><input class="form-control" id="dabl_backlinks_dofollow" name="backlinks_dofollow" type="text" disabled></div>
+              <div class="col-md-3"><label class="form-label small">Referring Domains</label><input class="form-control" id="dabl_referring_domains" name="referring_domains" type="text" disabled></div>
+              <div class="col-md-3"><label class="form-label small">RD Dofollow</label><input class="form-control" id="dabl_referring_domains_dofollow" name="referring_domains_dofollow" type="text" disabled></div>
+              <div class="col-12 mt-2"><div class="fw-semibold small mb-1">Without WWW</div></div>
+              <div class="col-md-3"><label class="form-label small">Backlinks</label><input class="form-control" id="dabl_backlinks_nowww" name="backlinks_nowww" type="text" disabled></div>
+              <div class="col-md-3"><label class="form-label small">BL Dofollow</label><input class="form-control" id="dabl_backlinks_dofollow_nowww" name="backlinks_dofollow_nowww" type="text" disabled></div>
+              <div class="col-md-3"><label class="form-label small">Referring Domains</label><input class="form-control" id="dabl_referring_domains_nowww" name="referring_domains_nowww" type="text" disabled></div>
+              <div class="col-md-3"><label class="form-label small">RD Dofollow</label><input class="form-control" id="dabl_referring_domains_dofollow_nowww" name="referring_domains_dofollow_nowww" type="text" disabled></div>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+          <button type="submit" class="btn btn-brand" id="dablSubmitBtn">Save DA / BL</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script id="dabl-data" type="application/json">{{ {"labels": chart_labels, "da": chart_da, "backlinks": chart_backlinks} | tojson }}</script>
+<script defer src="/static/js/seo-report-dabl.js?v=2"></script>
+{% endblock %}
+
+

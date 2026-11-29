@@ -40,52 +40,71 @@
       </div>
     </div>
 
-    <button class="nav-section-toggle" type="button" data-nav-toggle aria-expanded="true" aria-controls="nav-backlink-module">
-      <span>Backlink module</span><span class="caret" aria-hidden="true">▾</span>
+    {% if is_admin %}
+    <button class="nav-section-toggle" type="button" data-nav-toggle aria-expanded="true" aria-controls="nav-seo-report-module">
+      <span>SEO report</span><span class="caret" aria-hidden="true">▾</span>
     </button>
-    <nav class="nav flex-column nav-group" id="nav-backlink-module" aria-label="Backlink module">
-      <a class="nav-link {{ 'active' if active_path == '/dashboard' }}" href="/dashboard" {% if active_path == '/dashboard' %}aria-current="page"{% endif %}><span class="ico" aria-hidden="true">▣</span><span class="txt">Overview</span></a>
+    <nav class="nav flex-column nav-group" id="nav-seo-report-module" aria-label="SEO report module">
+      <a class="nav-link {{ 'active' if active_path == '/seo-reports/overview' }}" href="/seo-reports/overview" {% if active_path == '/seo-reports/overview' %}aria-current="page"{% endif %}><span class="ico" aria-hidden="true">📊</span><span class="txt">Overview</span></a>
+      <a class="nav-link {{ 'active' if active_path == '/seo-reports' or active_path.startswith('/seo-reports/projects/') }}" href="/seo-reports" {% if active_path == '/seo-reports' or active_path.startswith('/seo-reports/projects/') %}aria-current="page"{% endif %}><span class="ico" aria-hidden="true">▣</span><span class="txt">SEO Projects</span></a>
+      <a class="nav-link {{ 'active' if active_path.startswith('/seo-reports/team-members') }}" href="/seo-reports/team-members" {% if active_path.startswith('/seo-reports/team-members') %}aria-current="page"{% endif %}><span class="ico" aria-hidden="true">👥</span><span class="txt">Team Members</span></a>
+      <a class="nav-link {{ 'active' if active_path.startswith('/seo-reports/impressions') }}" href="/seo-reports/impressions" {% if active_path.startswith('/seo-reports/impressions') %}aria-current="page"{% endif %}><span class="ico" aria-hidden="true">👁</span><span class="txt">Impressions</span></a>
+      <a class="nav-link {{ 'active' if active_path.startswith('/seo-reports/dabl') }}" href="/seo-reports/dabl" {% if active_path.startswith('/seo-reports/dabl') %}aria-current="page"{% endif %}><span class="ico" aria-hidden="true">🔗</span><span class="txt">DA / Backlinks</span></a>
+      <a class="nav-link {{ 'active' if active_path.startswith('/crawler') }}" href="/crawler" {% if active_path.startswith('/crawler') %}aria-current="page"{% endif %}><span class="ico" aria-hidden="true">🕷</span><span class="txt">Site Audit</span></a>
+      <a class="nav-link {{ 'active' if active_path.startswith('/master-links') }}" href="/master-links" {% if active_path.startswith('/master-links') %}aria-current="page"{% endif %}><span class="ico" aria-hidden="true">🔖</span><span class="txt">Master Links</span></a>
+    </nav>
+    {% endif %}
+
+    <button class="nav-section-toggle" type="button" data-nav-toggle aria-expanded="true" aria-controls="nav-backlinks">
+      <span>Backlinks</span><span class="caret" aria-hidden="true">▾</span>
+    </button>
+    <nav class="nav flex-column nav-group" id="nav-backlinks" aria-label="Backlinks">
+      <a class="nav-link {{ 'active' if active_path == '/dashboard' }}" href="/dashboard" {% if active_path == '/dashboard' %}aria-current="page"{% endif %}><span class="ico" aria-hidden="true">⌂</span><span class="txt">Overview</span></a>
       {% if is_admin or permissions['projects'] %}
-      <a class="nav-link {{ 'active' if active_path.startswith('/projects') }}" href="/projects" {% if active_path.startswith('/projects') %}aria-current="page"{% endif %}><span class="ico" aria-hidden="true">▤</span><span class="txt">Projects</span></a>
+      <a class="nav-link {{ 'active' if active_path.startswith('/projects') }}" href="/projects" {% if active_path.startswith('/projects') %}aria-current="page"{% endif %}><span class="ico" aria-hidden="true">▣</span><span class="txt">Projects</span></a>
       {% endif %}
-      {% if is_admin or (permissions['pages'] and permissions['pages_nav']) %}
-      <a class="nav-link {{ 'active' if active_path.startswith('/pages') }}" href="/pages" {% if active_path.startswith('/pages') %}aria-current="page"{% endif %}><span class="ico" aria-hidden="true">▥</span><span class="txt">Website pages</span></a>
-      {% endif %}
-      <a class="nav-link {{ 'active' if active_path.startswith('/submissions') }}" href="/submissions" {% if active_path.startswith('/submissions') %}aria-current="page"{% endif %}><span class="ico" aria-hidden="true">⇧</span><span class="txt">{{ "Submissions" if is_admin else "My submissions" }}</span></a>
-      {% if is_admin or permissions['coverage'] %}
-      <a class="nav-link {{ 'active' if active_path.startswith('/coverage') }}" href="/coverage" {% if active_path.startswith('/coverage') %}aria-current="page"{% endif %}><span class="ico" aria-hidden="true">◎</span><span class="txt">Coverage</span></a>
-      {% endif %}
+      <a class="nav-link {{ 'active' if active_path.startswith('/submissions') }}" href="/submissions" {% if active_path.startswith('/submissions') %}aria-current="page"{% endif %}><span class="ico" aria-hidden="true">↑</span><span class="txt">{{ "Submissions" if is_admin else "My submissions" }}</span></a>
       {% if is_admin or permissions['rechecks'] %}
-      <a class="nav-link {{ 'active' if active_path.startswith('/rechecks') }}" href="/rechecks" {% if active_path.startswith('/rechecks') %}aria-current="page"{% endif %}><span class="ico" aria-hidden="true">⟳</span><span class="txt">Recrawl review</span></a>
+      <a class="nav-link {{ 'active' if active_path.startswith('/rechecks') }}" href="/rechecks" {% if active_path.startswith('/rechecks') %}aria-current="page"{% endif %}><span class="ico" aria-hidden="true">↻</span><span class="txt">Recrawl review</span></a>
       {% endif %}
       {% if is_admin %}
-      <a class="nav-link {{ 'active' if active_path.startswith('/crawler') }}" href="/crawler" {% if active_path.startswith('/crawler') %}aria-current="page"{% endif %}><span class="ico" aria-hidden="true">🕷</span><span class="txt">Site crawler</span></a>
-      <a class="nav-link {{ 'active' if active_path.startswith('/http-checker') }}" href="/http-checker" {% if active_path.startswith('/http-checker') %}aria-current="page"{% endif %}><span class="ico" aria-hidden="true">↯</span><span class="txt">HTTP checker</span></a>
-      <a class="nav-link {{ 'active' if active_path.startswith('/imports') }}" href="/imports" {% if active_path.startswith('/imports') %}aria-current="page"{% endif %}><span class="ico" aria-hidden="true">⇩</span><span class="txt">Bulk import</span></a>
+      <a class="nav-link {{ 'active' if active_path.startswith('/schedules') }}" href="/schedules" {% if active_path.startswith('/schedules') %}aria-current="page"{% endif %}><span class="ico" aria-hidden="true">⏱</span><span class="txt">Schedules</span></a>
       <a class="nav-link {{ 'active' if active_path.startswith('/backlink-checker') }}" href="/backlink-checker" {% if active_path.startswith('/backlink-checker') %}aria-current="page"{% endif %}><span class="ico" aria-hidden="true">🔗</span><span class="txt">Backlink checker</span></a>
-      <a class="nav-link {{ 'active' if active_path.startswith('/history') }}" href="/history" {% if active_path.startswith('/history') %}aria-current="page"{% endif %}><span class="ico" aria-hidden="true">≡</span><span class="txt">Scan history</span></a>
-      <a class="nav-link {{ 'active' if active_path.startswith('/schedules') }}" href="/schedules" {% if active_path.startswith('/schedules') %}aria-current="page"{% endif %}><span class="ico" aria-hidden="true">◷</span><span class="txt">Schedules</span></a>
-      <a class="nav-link {{ 'active' if active_path.startswith('/reports') }}" href="/reports" {% if active_path.startswith('/reports') %}aria-current="page"{% endif %}><span class="ico" aria-hidden="true">⤓</span><span class="txt">Reports</span></a>
-      <a class="nav-link {{ 'active' if active_path.startswith('/scorecard') }}" href="/scorecard" {% if active_path.startswith('/scorecard') %}aria-current="page"{% endif %}><span class="ico" aria-hidden="true">◉</span><span class="txt">Link impact</span></a>
-      <a class="nav-link {{ 'active' if active_path.startswith('/payouts') }}" href="/payouts" {% if active_path.startswith('/payouts') %}aria-current="page"{% endif %}><span class="ico" aria-hidden="true">₹</span><span class="txt">Payments</span></a>
-      <a class="nav-link {{ 'active' if active_path.startswith('/users') }}" href="/users" {% if active_path.startswith('/users') %}aria-current="page"{% endif %}><span class="ico" aria-hidden="true">☺</span><span class="txt">Users</span></a>
-      <a class="nav-link {{ 'active' if active_path.startswith('/trash') }}" href="/trash" {% if active_path.startswith('/trash') %}aria-current="page"{% endif %}><span class="ico" aria-hidden="true">⌫</span><span class="txt">Trash</span></a>
-      <a class="nav-link {{ 'active' if active_path.startswith('/settings') }}" href="/settings" {% if active_path.startswith('/settings') %}aria-current="page"{% endif %}><span class="ico" aria-hidden="true">⚙</span><span class="txt">Settings</span></a>
-      <a class="nav-link {{ 'active' if active_path.startswith('/settings/permissions') }}" href="/settings/permissions" {% if active_path.startswith('/settings/permissions') %}aria-current="page"{% endif %}><span class="ico" aria-hidden="true">◐</span><span class="txt">Visibility &amp; permissions</span></a>
-      {% elif permissions['payments'] %}
-      <a class="nav-link {{ 'active' if active_path.startswith('/payments') }}" href="/payments" {% if active_path.startswith('/payments') %}aria-current="page"{% endif %}><span class="ico" aria-hidden="true">₹</span><span class="txt">My payments</span></a>
+      <a class="nav-link {{ 'active' if active_path.startswith('/http-checker') }}" href="/http-checker" {% if active_path.startswith('/http-checker') %}aria-current="page"{% endif %}><span class="ico" aria-hidden="true">◎</span><span class="txt">HTTP checker</span></a>
+      <a class="nav-link {{ 'active' if active_path.startswith('/imports') }}" href="/imports" {% if active_path.startswith('/imports') %}aria-current="page"{% endif %}><span class="ico" aria-hidden="true">⇪</span><span class="txt">Bulk import</span></a>
       {% endif %}
-      <a class="nav-link {{ 'active' if active_path.startswith('/help') }}" href="/help" {% if active_path.startswith('/help') %}aria-current="page"{% endif %}><span class="ico" aria-hidden="true">?</span><span class="txt">Help</span></a>
+      {% if is_admin or permissions['coverage'] %}
+      <a class="nav-link {{ 'active' if active_path.startswith('/coverage') }}" href="/coverage" {% if active_path.startswith('/coverage') %}aria-current="page"{% endif %}><span class="ico" aria-hidden="true">◔</span><span class="txt">Coverage</span></a>
+      {% endif %}
+      {% if is_admin %}
+      <a class="nav-link {{ 'active' if active_path.startswith('/history') }}" href="/history" {% if active_path.startswith('/history') %}aria-current="page"{% endif %}><span class="ico" aria-hidden="true">🕘</span><span class="txt">Scan history</span></a>
+      <a class="nav-link {{ 'active' if active_path.startswith('/reports') }}" href="/reports" {% if active_path.startswith('/reports') %}aria-current="page"{% endif %}><span class="ico" aria-hidden="true">▤</span><span class="txt">Reports</span></a>
+      <a class="nav-link {{ 'active' if active_path.startswith('/scorecard') }}" href="/scorecard" {% if active_path.startswith('/scorecard') %}aria-current="page"{% endif %}><span class="ico" aria-hidden="true">★</span><span class="txt">Link impact</span></a>
+      {% endif %}
     </nav>
 
     {% if is_admin %}
-    <button class="nav-section-toggle" type="button" data-nav-toggle aria-expanded="true" aria-controls="nav-seo-report-module">
-      <span>SEO report module</span><span class="caret" aria-hidden="true">▾</span>
+    <button class="nav-section-toggle" type="button" data-nav-toggle aria-expanded="true" aria-controls="nav-admin">
+      <span>Admin / Global</span><span class="caret" aria-hidden="true">▾</span>
     </button>
-    <nav class="nav flex-column nav-group" id="nav-seo-report-module" aria-label="SEO report module">
-      <a class="nav-link {{ 'active' if active_path == '/seo-reports' or active_path.startswith('/seo-reports/projects/') }}" href="/seo-reports" {% if active_path == '/seo-reports' or active_path.startswith('/seo-reports/projects/') %}aria-current="page"{% endif %}><span class="ico" aria-hidden="true">▤</span><span class="txt">Projects</span></a>
-      <a class="nav-link {{ 'active' if active_path.startswith('/seo-reports/team-members') }}" href="/seo-reports/team-members" {% if active_path.startswith('/seo-reports/team-members') %}aria-current="page"{% endif %}><span class="ico" aria-hidden="true">☺</span><span class="txt">Team Members</span></a>
-      <a class="nav-link {{ 'active' if active_path.startswith('/seo-reports/impressions') }}" href="/seo-reports/impressions" {% if active_path.startswith('/seo-reports/impressions') %}aria-current="page"{% endif %}><span class="ico" aria-hidden="true">📈</span><span class="txt">Impressions</span></a>
+    <nav class="nav flex-column nav-group" id="nav-admin" aria-label="Admin and global settings">
+      <a class="nav-link {{ 'active' if active_path.startswith('/payouts') }}" href="/payouts" {% if active_path.startswith('/payouts') %}aria-current="page"{% endif %}><span class="ico" aria-hidden="true">₹</span><span class="txt">Payouts</span></a>
+      {% if gsc_available %}
+      <a class="nav-link {{ 'active' if active_path.startswith('/gsc') }}" href="/gsc" {% if active_path.startswith('/gsc') %}aria-current="page"{% endif %}><span class="ico" aria-hidden="true">G</span><span class="txt">GSC Integration</span></a>
+      {% endif %}
+      <a class="nav-link {{ 'active' if active_path.startswith('/users') }}" href="/users" {% if active_path.startswith('/users') %}aria-current="page"{% endif %}><span class="ico" aria-hidden="true">👤</span><span class="txt">Users</span></a>
+      <a class="nav-link {{ 'active' if active_path == '/settings' or active_path.startswith('/settings/') }}" href="/settings" {% if active_path == '/settings' or active_path.startswith('/settings/') %}aria-current="page"{% endif %}><span class="ico" aria-hidden="true">⚙</span><span class="txt">Settings &amp; Permissions</span></a>
+      <a class="nav-link {{ 'active' if active_path.startswith('/trash') }}" href="/trash" {% if active_path.startswith('/trash') %}aria-current="page"{% endif %}><span class="ico" aria-hidden="true">🗑</span><span class="txt">Trash</span></a>
+      <a class="nav-link {{ 'active' if active_path.startswith('/help') }}" href="/help" {% if active_path.startswith('/help') %}aria-current="page"{% endif %}><span class="ico" aria-hidden="true">?</span><span class="txt">Help</span></a>
+    </nav>
+    {% elif permissions['payments'] %}
+    <nav class="nav flex-column nav-group" aria-label="Account">
+      <a class="nav-link {{ 'active' if active_path.startswith('/payments') }}" href="/payments" {% if active_path.startswith('/payments') %}aria-current="page"{% endif %}><span class="ico" aria-hidden="true">₹</span><span class="txt">My payments</span></a>
+      <a class="nav-link {{ 'active' if active_path.startswith('/help') }}" href="/help" {% if active_path.startswith('/help') %}aria-current="page"{% endif %}><span class="ico" aria-hidden="true">?</span><span class="txt">Help</span></a>
+    </nav>
+    {% else %}
+    <nav class="nav flex-column nav-group" aria-label="Account">
+      <a class="nav-link {{ 'active' if active_path.startswith('/help') }}" href="/help" {% if active_path.startswith('/help') %}aria-current="page"{% endif %}><span class="ico" aria-hidden="true">?</span><span class="txt">Help</span></a>
     </nav>
     {% endif %}
 
@@ -98,6 +117,10 @@
   <div class="main">
     <header class="topbar">
       <button class="btn btn-sm btn-outline-secondary sidebar-toggle" type="button" data-sidebar-toggle aria-label="Toggle sidebar">☰</button>
+      <button class="btn btn-sm btn-outline-secondary d-inline-flex align-items-center justify-content-center gap-1 px-2 px-md-2" type="button" data-back-btn aria-label="Go back" title="Go back">
+        <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" fill="currentColor" viewBox="0 0 16 16" aria-hidden="true"><path fill-rule="evenodd" d="M15 8a.5.5 0 0 0-.5-.5H2.707l3.147-3.146a.5.5 0 1 0-.708-.708l-4 4a.5.5 0 0 0 0 .708l4 4a.5.5 0 0 0 .708-.708L2.707 8.5H14.5A.5.5 0 0 0 15 8"/></svg>
+        <span class="d-none d-sm-inline">Back</span>
+      </button>
       <div class="topbar-title">
         <h1>{{ page_title or "Overview" }}</h1>
         <div class="subtitle">
@@ -133,13 +156,13 @@
     </main>
   </div>
 </div>
-<script src="/static/vendor/bootstrap.bundle.min.js"></script>
-<script src="/static/vendor/chart.umd.min.js"></script>
-<script src="/static/js/app.js?v={{ asset_version }}"></script>
-<script src="/static/js/filters.js?v={{ asset_version }}"></script>
-<script src="/static/js/inline-edit.js?v={{ asset_version }}"></script>
+<script defer src="/static/vendor/bootstrap.bundle.min.js"></script>
+<script defer src="/static/vendor/chart.umd.min.js"></script>
+<script defer src="/static/js/app.js?v={{ asset_version }}"></script>
+<script defer src="/static/js/filters.js?v={{ asset_version }}"></script>
+<script defer src="/static/js/inline-edit.js?v={{ asset_version }}"></script>
 {% if is_admin %}
-<div id="active-run-card" class="active-run-card" style="display:none" aria-live="polite">
+<div id="active-run-card" class="active-run-card" style="display:none" aria-live="polite" data-project-id="{{ active_project.id if active_project else '' }}">
   <div class="active-run-card__head">
     <span class="active-run-card__title" id="active-run-title">Verification running</span>
     <a class="active-run-card__link" id="active-run-link" href="/backlink-checker">View</a>
@@ -155,25 +178,55 @@
   const meta = document.getElementById('active-run-meta');
   const fill = document.getElementById('active-run-fill');
   const link = document.getElementById('active-run-link');
+  const projectId = card.getAttribute('data-project-id');
+  const endpoint = projectId
+    ? '/backlink-checker/active-run?project_id=' + encodeURIComponent(projectId)
+    : '/backlink-checker/active-run';
+  const ACTIVE_INTERVAL = 5000;
+  const IDLE_INTERVAL = 30000;
   let timer = null;
+  let stopped = false;
+
+  function schedule(delay) {
+    clearTimeout(timer);
+    if (stopped || document.hidden) return;
+    timer = setTimeout(poll, delay);
+  }
+
   async function poll() {
     try {
-      const r = await fetch('/backlink-checker/active-run', {credentials: 'same-origin', headers: {'Accept':'application/json'}});
-      if (!r.ok) { card.style.display = 'none'; if (r.status === 401 || r.status === 403) { clearInterval(timer); } return; }
+      const r = await fetch(endpoint, {credentials: 'same-origin', headers: {'Accept':'application/json'}});
+      if (!r.ok) {
+        card.style.display = 'none';
+        if (r.status === 401 || r.status === 403) { stopped = true; return; }
+        schedule(IDLE_INTERVAL);
+        return;
+      }
       const d = await r.json();
-      if (!d.active) { card.style.display = 'none'; return; }
+      if (!d.active) { card.style.display = 'none'; schedule(IDLE_INTERVAL); return; }
       title.textContent = d.label || 'Backlink verification';
       meta.textContent = `${d.checked}/${d.total} checked · ${d.found} found · ${d.missing} missing · ${d.attention} attention`;
       fill.style.width = Math.max(0, Math.min(100, d.percent || 0)) + '%';
       link.href = d.url || '/backlink-checker';
       card.style.display = 'block';
-    } catch (_) { /* ignore transient errors */ }
+      schedule(ACTIVE_INTERVAL);
+    } catch (_) {
+      schedule(IDLE_INTERVAL);
+    }
   }
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      clearTimeout(timer);
+    } else {
+      poll();
+    }
+  });
   poll();
-  timer = setInterval(poll, 5000);
 })();
 </script>
 {% endif %}
 {% block scripts %}{% endblock %}
 </body>
 </html>
+

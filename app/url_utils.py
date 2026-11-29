@@ -241,7 +241,7 @@ def host_in_scope(url: str, allowed_hosts: set[str], include_subdomains: bool) -
     return False
 
 
-def safe_next_path(value: str | None, fallback: str = "/dashboard") -> str:
+def safe_next_path(value: str | None, fallback: str = "/seo-reports/overview") -> str:
     """Only allow local absolute paths for post-login redirects."""
     if not value:
         return fallback

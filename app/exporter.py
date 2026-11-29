@@ -713,7 +713,7 @@ def _crawl_run_report(db: Session, run_id: int, generated: datetime) -> ReportDa
     ).scalars().all()
     report = ReportData(
         report_type="scan-run",
-        title=(run.label if run.label else f"Crawl run #{run.id}"),
+        title=(run.label if run.label else f"Site Audit #{run.id}"),
         generated_at=generated,
         summary=[
             ("Status", run.status),
@@ -741,7 +741,7 @@ def _crawl_run_report(db: Session, run_id: int, generated: datetime) -> ReportDa
             "Error",
         ],
         notes=[run.error_message] if run.error_message else [],
-        filename=f"crawl-run-{run.id}",
+        filename=(run.label or f"site-audit-{run.id}"),
     )
     for page in pages:
         report.rows.append(

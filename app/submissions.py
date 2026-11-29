@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 import openpyxl
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .constants import (
@@ -1578,12 +1578,15 @@ def undo_payout_mark(db: Session, payout: Payout, admin: User) -> None:
 
 def user_balance(db: Session, user_id: int) -> dict[str, float]:
     rows = db.execute(
-        select(Payout).where(
-            Payout.user_id == user_id, Payout.deleted_at.is_(None)
-        )
-    ).scalars().all()
-    due = sum(float(p.amount or 0) for p in rows if p.status == "due")
-    paid = sum(
-        float(p.amount or 0) for p in rows if p.status in {"paid", "accepted"}
-    )
+        select(Payout.status, func.coalesce(func.sum(Payout.amount), 0))
+        .where(Payout.user_id == user_id, Payout.deleted_at.is_(None))
+        .group_by(Payout.status)
+    ).all()
+    due = paid = 0.0
+    for status, amount in rows:
+        amount = float(amount or 0)
+        if status == "due":
+            due += amount
+        elif status in {"paid", "accepted"}:
+            paid += amount
     return {"due": round(due, 2), "paid": round(paid, 2), "total": round(due + paid, 2)}

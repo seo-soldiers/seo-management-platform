@@ -115,6 +115,16 @@ def soft_delete_backlink_run(db: Session, run: BacklinkCheckRun) -> None:
 
 
 def soft_delete_crawl_run(db: Session, run: CrawlRun) -> None:
+    if run.status in {"pending", "running"}:
+        try:
+            from .jobs import cancel_run
+
+            cancel_run("crawl", run.id)
+            db.refresh(run)
+        except Exception:
+            run.cancel_requested = True
+            run.status = "cancelled"
+            run.completed_at = utcnow()
     run.deleted_at = utcnow()
     db.commit()
 

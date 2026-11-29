@@ -1,0 +1,212 @@
+{% extends "base.html" %}
+{% import "macros.html" as ui with context %}
+{% block header_actions %}
+<button class="btn btn-sm btn-outline-secondary d-inline-flex align-items-center gap-1" type="button" data-bs-toggle="modal" data-bs-target="#uploadModal" title="Upload Excel" aria-label="Upload Excel">
+  <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 16 16" aria-hidden="true"><path d="M.5 9.9a.5.5 0 0 1 .5.5v2.5a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-2.5a.5.5 0 0 1 1 0v2.5a2 2 0 0 1-2 2H2a2 2 0 0 1-2-2v-2.5a.5.5 0 0 1 .5-.5"/><path d="M7.646 1.146a.5.5 0 0 1 .708 0l3 3a.5.5 0 0 1-.708.708L8.5 2.707V11.5a.5.5 0 0 1-1 0V2.707L5.354 4.854a.5.5 0 1 1-.708-.708z"/></svg>
+  <span class="d-none d-sm-inline">Upload</span>
+</button>
+<button class="btn btn-sm btn-outline-secondary d-inline-flex align-items-center gap-1" type="button" data-bs-toggle="modal" data-bs-target="#bulkModal" title="Bulk paste" aria-label="Bulk paste">
+  <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 1.5H3a2 2 0 0 0-2 2V14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V3.5a2 2 0 0 0-2-2h-1v1h1a1 1 0 0 1 1 1V14a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V3.5a1 1 0 0 1 1-1h1z"/><path d="M9.5 1a.5.5 0 0 1 .5.5v1a.5.5 0 0 1-.5.5h-3a.5.5 0 0 1-.5-.5v-1a.5.5 0 0 1 .5-.5zm-3-1A1.5 1.5 0 0 0 5 1.5v1A1.5 1.5 0 0 0 6.5 4h3A1.5 1.5 0 0 0 11 2.5v-1A1.5 1.5 0 0 0 9.5 0z"/></svg>
+  <span class="d-none d-sm-inline">Bulk Paste</span>
+</button>
+<a class="btn btn-sm btn-outline-secondary d-inline-flex align-items-center gap-1" href="/master-links/export?q={{ q|urlencode }}&category={{ category|urlencode }}&status={{ status|urlencode }}" title="Export Excel" aria-label="Export Excel">
+  <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 16 16" aria-hidden="true"><path d="M.5 9.9a.5.5 0 0 1 .5.5v2.5a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-2.5a.5.5 0 0 1 1 0v2.5a2 2 0 0 1-2 2H2a2 2 0 0 1-2-2v-2.5a.5.5 0 0 1 .5-.5"/><path d="M7.646 11.854a.5.5 0 0 0 .708 0l3-3a.5.5 0 0 0-.708-.708L8.5 10.293V1.5a.5.5 0 0 0-1 0v8.793L5.354 8.146a.5.5 0 1 0-.708.708z"/></svg>
+  <span class="d-none d-sm-inline">Export Excel</span>
+</a>
+<button class="btn btn-sm btn-brand d-inline-flex align-items-center gap-1" type="button" data-bs-toggle="modal" data-bs-target="#linkModal" id="addLinkBtn" title="Add link" aria-label="Add link">
+  <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2a.5.5 0 0 1 .5.5v5h5a.5.5 0 0 1 0 1h-5v5a.5.5 0 0 1-1 0v-5h-5a.5.5 0 0 1 0-1h5v-5A.5.5 0 0 1 8 2"/></svg>
+  <span>Add Link</span>
+</button>
+{% endblock %}
+{% block content %}
+<div class="card mb-3">
+  <div class="card-body py-3">
+    <form method="get" action="/master-links" class="row g-2 align-items-end" id="masterLinksFilter">
+      <div class="col-12 col-md-4 col-xl-4">
+        <label class="form-label mb-1 small fw-semibold" for="ml-q">Search</label>
+        <input class="form-control form-control-sm" id="ml-q" name="q" value="{{ q }}" placeholder="Search title, URL, category..." autocomplete="off">
+      </div>
+      <div class="col-6 col-md-2 col-xl-2">
+        <label class="form-label mb-1 small fw-semibold" for="ml-category">Category</label>
+        <select class="form-select form-select-sm js-auto-filter" id="ml-category" name="category">
+          <option value="">All categories</option>
+          {% for c in categories %}
+          <option value="{{ c }}" {% if category == c %}selected{% endif %}>{{ c }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-6 col-md-2 col-xl-2">
+        <label class="form-label mb-1 small fw-semibold" for="ml-status">View</label>
+        <select class="form-select form-select-sm js-auto-filter" id="ml-status" name="status">
+          <option value="active" {% if status == 'active' %}selected{% endif %}>Active ({{ counts.active }})</option>
+          <option value="important" {% if status == 'important' %}selected{% endif %}>Important ({{ counts.important }})</option>
+          <option value="pinned" {% if status == 'pinned' %}selected{% endif %}>Pinned ({{ counts.pinned }})</option>
+          <option value="archived" {% if status == 'archived' %}selected{% endif %}>Archived ({{ counts.archived }})</option>
+        </select>
+      </div>
+      <div class="col-6 col-md-2 col-xl-2">
+        <label class="form-label mb-1 small fw-semibold" for="ml-per-page">Per page</label>
+        <select class="form-select form-select-sm js-auto-filter" id="ml-per-page" name="per_page">
+          {% for n in [30, 50, 100, 'all'] %}
+          <option value="{{ n }}" {% if per_page|string == n|string %}selected{% endif %}>{{ 'All' if n == 'all' else n }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-6 col-md-2 col-xl-2">
+        <label class="form-label mb-1 small fw-semibold d-none d-md-block">&nbsp;</label>
+        <a class="btn btn-sm btn-outline-secondary w-100" href="/master-links" title="Reset filters" aria-label="Reset filters">Reset</a>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-body p-0">
+    <div class="table-responsive">
+      <table class="table table-hover align-middle mb-0">
+        <thead class="table-light">
+          <tr>
+            <th style="min-width:220px">Title</th>
+            <th style="min-width:260px">URL</th>
+            <th>Category</th>
+            <th>Added</th>
+            <th class="text-end" style="width:190px">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for r in rows %}
+          <tr>
+            <td>
+              <div class="d-flex align-items-center gap-2 flex-wrap">
+                <span class="fw-semibold">{{ r.title }}</span>
+                {% if r.is_pinned %}<span class="badge rounded-pill text-bg-warning" title="Pinned">Pinned</span>{% endif %}
+              </div>
+              {% if r.notes %}<div class="text-muted small mt-1">{{ r.notes }}</div>{% endif %}
+            </td>
+            <td><a href="{{ r.url }}" target="_blank" rel="noopener noreferrer" class="text-break" title="{{ r.url }}">{{ r.url|truncate_url(55) }}</a></td>
+            <td><span class="badge bg-light text-dark border">{{ r.category }}</span></td>
+            <td class="text-nowrap">{{ r.added_date.strftime('%d-%b-%Y') }}</td>
+            <td class="text-end">
+              <div class="d-inline-flex gap-1 justify-content-end align-items-center">
+                <form method="post" action="/master-links/{{ r.id }}/toggle" class="d-inline m-0">{{ ui.csrf_field() }}<input type="hidden" name="field" value="important">
+                  <button class="btn btn-sm {{ 'btn-warning' if r.is_important else 'btn-outline-secondary' }} icon-btn" type="submit" title="{{ 'Unmark important' if r.is_important else 'Mark important' }}" aria-label="{{ 'Unmark important' if r.is_important else 'Mark important' }}">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" fill="currentColor" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.612 15.443c-.386.198-.824-.149-.746-.592l.83-4.73L.173 6.765c-.329-.314-.158-.888.283-.95l4.898-.696L7.538.792c.197-.39.73-.39.927 0l2.184 4.327 4.898.696c.441.062.612.636.282.95l-3.522 3.356.83 4.73c.078.443-.36.79-.746.592L8 13.187l-4.389 2.256z"/></svg>
+                  </button>
+                </form>
+                <form method="post" action="/master-links/{{ r.id }}/toggle" class="d-inline m-0">{{ ui.csrf_field() }}<input type="hidden" name="field" value="pinned">
+                  <button class="btn btn-sm {{ 'btn-info text-dark' if r.is_pinned else 'btn-outline-secondary' }} icon-btn" type="submit" title="{{ 'Unpin' if r.is_pinned else 'Pin' }}" aria-label="{{ 'Unpin' if r.is_pinned else 'Pin' }}">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" fill="currentColor" viewBox="0 0 16 16" aria-hidden="true"><path d="M9.828.722a.5.5 0 0 1 .354.146l4.95 4.95a.5.5 0 0 1 0 .707c-.48.48-1.072.588-1.503.588-.177 0-.335-.018-.46-.039l-3.134 3.134a6 6 0 0 1 .16 1.013c.046.702-.032 1.687-.72 2.375a.5.5 0 0 1-.707 0l-2.829-2.828-3.182 3.182c-.195.195-1.219.902-1.414.707s.512-1.22.707-1.414l3.182-3.182-2.828-2.829a.5.5 0 0 1 0-.707c.688-.688 1.673-.767 2.375-.72a6 6 0 0 1 1.013.16l3.134-3.133a3 3 0 0 1-.04-.461c0-.43.108-1.022.589-1.503a.5.5 0 0 1 .353-.146"/></svg>
+                  </button>
+                </form>
+                <form method="post" action="/master-links/{{ r.id }}/toggle" class="d-inline m-0">{{ ui.csrf_field() }}<input type="hidden" name="field" value="archived">
+                  <button class="btn btn-sm btn-outline-secondary icon-btn" type="submit" title="{{ 'Restore' if r.is_archived else 'Archive' }}" aria-label="{{ 'Restore' if r.is_archived else 'Archive' }}">
+                    {% if r.is_archived %}
+                    <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" fill="currentColor" viewBox="0 0 16 16" aria-hidden="true"><path fill-rule="evenodd" d="M8 3a5 5 0 1 0 4.546 2.914.5.5 0 0 1 .908-.417A6 6 0 1 1 8 2z"/><path d="M8 4.466V.534a.25.25 0 0 1 .41-.192l2.36 1.966c.12.1.12.284 0 .384L8.41 4.658A.25.25 0 0 1 8 4.466"/></svg>
+                    {% else %}
+                    <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" fill="currentColor" viewBox="0 0 16 16" aria-hidden="true"><path d="M0 2a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v2a1 1 0 0 1-1 1v7.5a2.5 2.5 0 0 1-2.5 2.5h-9A2.5 2.5 0 0 1 1 12.5V5a1 1 0 0 1-1-1zm2 3v7.5A1.5 1.5 0 0 0 3.5 14h9a1.5 1.5 0 0 0 1.5-1.5V5zm13-3H1v2h14zM5 7.5a.5.5 0 0 1 .5-.5h5a.5.5 0 0 1 0 1h-5a.5.5 0 0 1-.5-.5"/></svg>
+                    {% endif %}
+                  </button>
+                </form>
+                <button class="btn btn-sm btn-outline-secondary icon-btn js-edit-link" type="button" data-bs-toggle="modal" data-bs-target="#linkModal"
+                  data-id="{{ r.id }}" data-title="{{ r.title|e }}" data-url="{{ r.url|e }}" data-category="{{ r.category|e }}"
+                  data-notes="{{ (r.notes or '')|e }}" data-date="{{ r.added_date.isoformat() }}"
+                  data-important="{{ '1' if r.is_important else '0' }}" title="Edit" aria-label="Edit">
+                  <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" fill="currentColor" viewBox="0 0 16 16" aria-hidden="true"><path d="M12.146.146a.5.5 0 0 1 .708 0l3 3a.5.5 0 0 1 0 .708l-10 10a.5.5 0 0 1-.168.11l-5 2a.5.5 0 0 1-.65-.65l2-5a.5.5 0 0 1 .11-.168zM11.207 2.5 13.5 4.793 14.793 3.5 12.5 1.207zm1.586 3L10.5 3.207 4 9.707V10h.5a.5.5 0 0 1 .5.5v.5h.5a.5.5 0 0 1 .5.5v.5h.293z"/></svg>
+                </button>
+                <form method="post" action="/master-links/{{ r.id }}/delete" class="d-inline m-0 js-delete-link">{{ ui.csrf_field() }}
+                  <button class="btn btn-sm btn-outline-danger icon-btn" type="submit" title="Delete" aria-label="Delete">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" fill="currentColor" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 5.5A.5.5 0 0 1 6 6v6a.5.5 0 0 1-1 0V6a.5.5 0 0 1 .5-.5m2.5 0a.5.5 0 0 1 .5.5v6a.5.5 0 0 1-1 0V6a.5.5 0 0 1 .5-.5m3 .5a.5.5 0 0 0-1 0v6a.5.5 0 0 0 1 0z"/><path d="M14.5 3a1 1 0 0 1-1 1H13v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V4h-.5a1 1 0 0 1-1-1V2a1 1 0 0 1 1-1H6a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1h3.5a1 1 0 0 1 1 1zM4.118 4 4 4.059V13a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1V4.059L11.882 4zM2.5 3h11V2h-11z"/></svg>
+                  </button>
+                </form>
+              </div>
+            </td>
+          </tr>
+          {% endfor %}
+          {% if not rows %}
+          <tr><td colspan="5" class="p-4 text-center text-muted">No links found. Add a link or adjust filters.</td></tr>
+          {% endif %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+  {% if page_obj %}
+  <div class="card-footer bg-white">
+    {{ ui.pagination(page_obj) }}
+  </div>
+  {% endif %}
+</div>
+
+<div class="modal fade" id="linkModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-scrollable">
+    <div class="modal-content">
+      <form method="post" action="/master-links/new" id="linkForm">
+        {{ ui.csrf_field() }}
+        <div class="modal-header"><h5 class="modal-title" id="linkModalTitle">Add Link</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+        <div class="modal-body">
+          <div class="row g-3">
+            <div class="col-md-8"><label class="form-label" for="link_title">Title / Label</label><input class="form-control" id="link_title" name="title" placeholder="e.g. Company sheet"></div>
+            <div class="col-md-4">
+              <label class="form-label" for="link_category_select">Category</label>
+              <select class="form-select" id="link_category_select">
+                {% if 'General' not in categories %}<option value="General">General</option>{% endif %}
+                {% for c in categories %}<option value="{{ c }}">{{ c }}</option>{% endfor %}
+                <option value="__new__">+ New category...</option>
+              </select>
+              <input class="form-control mt-2 d-none" id="link_category_new" type="text" placeholder="Type new category">
+              <input type="hidden" id="link_category" name="category" value="General">
+              <datalist id="categoryList">{% for c in categories %}<option value="{{ c }}">{% endfor %}</datalist>
+            </div>
+            <div class="col-12"><label class="form-label" for="link_url">URL <span class="text-danger">*</span></label><input class="form-control" id="link_url" name="url" required placeholder="https://..."></div>
+            <div class="col-md-4"><label class="form-label" for="link_date">Added Date</label><input class="form-control" id="link_date" name="added_date" type="date" value="{{ today }}"></div>
+            <div class="col-md-8 d-flex align-items-end"><div class="form-check mb-2"><input class="form-check-input" type="checkbox" id="link_important" name="is_important" value="1"><label class="form-check-label" for="link_important">Mark as important</label></div></div>
+            <div class="col-12"><label class="form-label" for="link_notes">Notes <span class="text-muted fw-normal">(optional)</span></label><textarea class="form-control" id="link_notes" name="notes" rows="2" placeholder="Any extra context"></textarea></div>
+          </div>
+        </div>
+        <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button><button class="btn btn-brand" type="submit" id="linkSubmitBtn">Add Link</button></div>
+      </form>
+    </div>
+  </div>
+</div>
+
+<div class="modal fade" id="bulkModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-scrollable">
+    <div class="modal-content">
+      <form method="post" action="/master-links/bulk">
+        {{ ui.csrf_field() }}
+        <div class="modal-header"><h5 class="modal-title">Bulk Paste Links</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+        <div class="modal-body">
+          <div class="row g-2 mb-3">
+            <div class="col-md-6"><label class="form-label">Category</label><input class="form-control" name="category" value="General" list="categoryList"></div>
+            <div class="col-md-6"><label class="form-label">Added Date</label><input class="form-control" name="added_date" type="date" value="{{ today }}"></div>
+          </div>
+          <label class="form-label">Links (one per line)</label>
+          <textarea class="form-control" name="bulk_text" rows="8" placeholder="Label | https://example.com&#10;https://another-link.com"></textarea>
+          <div class="form-text mt-2">Formats: <code>Label | URL</code>, <code>Label, URL</code>, or just a URL per line.</div>
+        </div>
+        <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button><button class="btn btn-brand" type="submit">Add Links</button></div>
+      </form>
+    </div>
+  </div>
+</div>
+
+<div class="modal fade" id="uploadModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog">
+    <div class="modal-content">
+      <form method="post" action="/master-links/upload" enctype="multipart/form-data">
+        {{ ui.csrf_field() }}
+        <div class="modal-header"><h5 class="modal-title">Upload Excel</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+        <div class="modal-body">
+          <label class="form-label" for="ml-upload-file">Excel file (.xlsx)</label>
+          <input class="form-control" id="ml-upload-file" type="file" name="file" accept=".xlsx" required>
+          <div class="form-text mt-2">Import format: only <strong>Title/Label</strong> and <strong>URL</strong> columns are recorded. Extra columns like login details are ignored.</div>
+        </div>
+        <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button><button class="btn btn-brand" type="submit">Upload</button></div>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script defer src="/static/js/master-links.js?v=3"></script>
+{% endblock %}

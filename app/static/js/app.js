@@ -150,10 +150,21 @@
   function showLoading() {
     if (loading) loading.classList.add("is-visible");
   }
+  function hideLoading() {
+    if (loading) loading.classList.remove("is-visible");
+  }
   document.querySelectorAll("form").forEach(function (form) {
     form.addEventListener("submit", function () {
       if (form.getAttribute("data-no-loading") !== null) return;
+      // Filter forms are submitted with fetch() by filters.js; showing the
+      // full-screen overlay here would cover the page until the next reload.
+      if (form.matches("[data-filter-form]")) return;
       showLoading();
+      // File downloads keep the current page loaded, so clear the overlay.
+      if (form.hasAttribute("data-download")) {
+        window.addEventListener("focus", hideLoading, { once: true });
+        setTimeout(hideLoading, 7000);
+      }
     });
   });
   document.querySelectorAll("a[data-loading]").forEach(function (link) {
@@ -555,6 +566,13 @@
 
 (function () {
   "use strict";
+  document.querySelectorAll("[data-back-btn]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      if (window.history.length > 1) window.history.back();
+      else window.location.href = "/dashboard";
+    });
+  });
+
   var layout = document.querySelector(".layout");
   var button = document.querySelector("[data-sidebar-toggle]");
   if (!layout || !button) return;
@@ -572,6 +590,30 @@
       }
     } catch (error) { /* storage disabled */ }
   });
+})();
+
+(function () {
+  "use strict";
+  var sidebar = document.querySelector(".sidebar");
+  if (sidebar) {
+    var key = "blc-sidebar-scroll";
+    try {
+      var saved = window.sessionStorage.getItem(key);
+      if (saved !== null) sidebar.scrollTop = parseInt(saved, 10) || 0;
+    } catch (e) { /* storage disabled */ }
+    var saveTimer = 0;
+    function saveScroll() {
+      try { window.sessionStorage.setItem(key, String(sidebar.scrollTop)); } catch (e) { /* storage disabled */ }
+    }
+    sidebar.addEventListener("scroll", function () {
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(saveScroll, 120);
+    }, { passive: true });
+    window.addEventListener("beforeunload", saveScroll);
+    sidebar.querySelectorAll("a.nav-link").forEach(function (a) {
+      a.addEventListener("click", saveScroll);
+    });
+  }
 })();
 
 (function () {
@@ -600,5 +642,86 @@
         if (window.localStorage) localStorage.setItem(key, next ? "1" : "0");
       } catch (error) { /* storage disabled */ }
     });
+  });
+})();
+
+
+// Global back button: go to logical parent page, not browser history
+(function () {
+  function backTarget(path) {
+    // SEO report drill-downs
+    var m;
+    m = path.match(/^\/seo-reports\/projects\/(\d+)\/rankings\/history\/?$/);
+    if (m) return '/seo-reports/projects/' + m[1] + '/rankings';
+    m = path.match(/^\/seo-reports\/projects\/(\d+)\/rankings\/?$/);
+    if (m) return '/seo-reports';
+    m = path.match(/^\/seo-reports\/projects\/(\d+)\/pages\/?$/);
+    if (m) return '/seo-reports';
+    m = path.match(/^\/seo-reports\/projects\/(\d+)\/not-ranking\/?$/);
+    if (m) return '/seo-reports';
+    m = path.match(/^\/seo-reports\/projects\/(\d+)\/.*$/);
+    if (m) return '/seo-reports';
+    if (/^\/seo-reports\/team-members\/[^/]+\/leaves\/?$/ .test(path)) return '/seo-reports/team-members';
+    if (/^\/seo-reports\/team-members\/leaves\/?$/ .test(path)) return '/seo-reports/team-members';
+    if (/^\/seo-reports\/dabl\/[^/]+\/?$/ .test(path)) return '/seo-reports/dabl';
+    if (/^\/seo-reports\/.+/.test(path)) return '/seo-reports';
+    // Backlinks/admin drill-downs
+    if (/^\/projects\/[^/]+/.test(path)) return '/projects';
+    if (/^\/submissions\/[^/]+/.test(path)) return '/submissions';
+    if (/^\/rechecks\/[^/]+/.test(path)) return '/rechecks';
+    if (/^\/schedules\/[^/]+/.test(path)) return '/schedules';
+    if (/^\/backlink-checker\/[^/]+/.test(path)) return '/backlink-checker';
+    if (/^\/http-checker\/[^/]+/.test(path)) return '/http-checker';
+    if (/^\/imports\/[^/]+/.test(path)) return '/imports';
+    if (/^\/coverage\/[^/]+/.test(path)) return '/coverage';
+    if (/^\/history\/[^/]+/.test(path)) return '/history';
+    if (/^\/reports\/[^/]+/.test(path)) return '/reports';
+    if (/^\/payouts\/[^/]+/.test(path)) return '/payouts';
+    if (/^\/users\/[^/]+/.test(path)) return '/users';
+    if (/^\/settings\/.+/.test(path)) return '/settings';
+    if (/^\/trash\/.+/.test(path)) return '/trash';
+    if (/^\/help\/.+/.test(path)) return '/help';
+    if (/^\/crawler\/runs\/[^/]+/.test(path)) return '/crawler';
+    if (/^\/crawler\/.+/.test(path)) return '/crawler';
+    // Fallback
+    if (path.startsWith('/seo-reports')) return '/seo-reports/overview';
+    return '/dashboard';
+  }
+  document.addEventListener('click', function (e) {
+    var btn = e.target.closest('[data-back-btn]');
+    if (!btn) return;
+    e.preventDefault();
+    var explicit = btn.getAttribute('data-back-href');
+    var target = explicit || backTarget(window.location.pathname);
+    window.location.href = target;
+  });
+})();
+
+
+// Client audit report file inputs: clear + show selected names
+(function () {
+  function updateNames(input) {
+    var wrap = input.closest('.d-flex');
+    var namesEl = wrap ? wrap.nextElementSibling : null;
+    if (!namesEl || !namesEl.classList.contains('js-file-names')) {
+      // fallback: search within parent
+      var parent = input.parentElement;
+      if (parent) namesEl = parent.parentElement ? parent.parentElement.querySelector('.js-file-names') : null;
+    }
+    if (!namesEl) return;
+    var files = input.files ? Array.prototype.slice.call(input.files) : [];
+    namesEl.textContent = files.length ? files.map(function(f){ return f.name; }).join(', ') : '';
+  }
+  document.querySelectorAll('.js-clear-file').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var wrap = btn.closest('.d-flex');
+      var input = wrap ? wrap.querySelector('input[type="file"]') : null;
+      if (!input) return;
+      input.value = '';
+      updateNames(input);
+    });
+  });
+  document.querySelectorAll('.js-file-input').forEach(function (input) {
+    input.addEventListener('change', function () { updateNames(input); });
   });
 })();

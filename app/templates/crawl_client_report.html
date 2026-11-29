@@ -1,0 +1,140 @@
+{% extends "base.html" %}
+{% import "macros.html" as ui with context %}
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+  <div>
+    <h2 class="section-title mb-0">Client Audit Report</h2>
+    <div class="hint">Site Audit #{{ run.id }} · {{ run.start_url|truncate_url(70) }}</div>
+  </div>
+  <a class="btn btn-sm btn-outline-brand" href="/crawler/runs/{{ run.id }}">Back to Site Audit</a>
+</div>
+
+<form method="post" action="/crawler/runs/{{ run.id }}/client-report" enctype="multipart/form-data" data-download>
+  {{ ui.csrf_field() }}
+
+  <div class="card mb-3">
+    <div class="card-header fw-semibold">Report Details</div>
+    <div class="card-body row g-3">
+      <div class="col-md-4">
+        <label class="form-label">Website Name</label>
+        <input class="form-control" name="website_name" value="{{ form_data.website_name }}" required>
+      </div>
+      <div class="col-md-4">
+        <label class="form-label">Website URL</label>
+        <input class="form-control" name="website_url" value="{{ form_data.website_url }}" required>
+      </div>
+      <div class="col-md-2">
+        <label class="form-label">Report Date</label>
+        <input class="form-control" type="date" name="report_date" value="{{ form_data.report_date }}">
+      </div>
+      <div class="col-md-2">
+        <label class="form-label">Total Pages</label>
+        <input class="form-control" name="total_pages" value="{{ form_data.total_pages }}">
+      </div>
+      <div class="col-12">
+        <div class="hint mt-1">Existing raw export (XLSX/CSV/DOCX) remains unchanged. This generates a client-facing branded report.</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card mb-3">
+    <div class="card-header fw-semibold">1. Executive Summary</div>
+    <div class="card-body">
+      <textarea class="form-control" name="executive_summary" rows="5">{{ form_data.executive_summary }}</textarea>
+    </div>
+  </div>
+
+  <div class="card mb-3">
+    <div class="card-header fw-semibold">2. Scope & Method</div>
+    <div class="card-body">
+      <div class="hint mb-2">One item per line.</div>
+      <textarea class="form-control" name="scope_method" rows="5">{{ form_data.scope_method }}</textarea>
+    </div>
+  </div>
+
+  <div class="card mb-3">
+    <div class="card-header fw-semibold">3. Website Snapshot</div>
+    <div class="card-body">
+      <textarea class="form-control" name="website_snapshot" rows="6">{{ form_data.website_snapshot }}</textarea>
+    </div>
+  </div>
+
+  <div class="card mb-3">
+    <div class="card-header fw-semibold">4. Key Issues</div>
+    <div class="card-body row g-3">
+      <div class="col-12">
+        <label class="form-label text-danger fw-semibold">High Priority (one per line)</label>
+        <textarea class="form-control" name="key_issues_high" rows="4">{{ form_data.key_issues_high }}</textarea>
+      </div>
+      <div class="col-12">
+        <label class="form-label text-warning fw-semibold">Medium Priority (one per line)</label>
+        <textarea class="form-control" name="key_issues_medium" rows="4">{{ form_data.key_issues_medium }}</textarea>
+      </div>
+      <div class="col-12">
+        <label class="form-label text-success fw-semibold">Low Priority (one per line)</label>
+        <textarea class="form-control" name="key_issues_low" rows="3">{{ form_data.key_issues_low }}</textarea>
+      </div>
+    </div>
+  </div>
+
+  <div class="card mb-3">
+    <div class="card-header fw-semibold">5. Performance Observations</div>
+    <div class="card-body row g-3">
+      <div class="col-12">
+        <label class="form-label">Notes</label>
+        <textarea class="form-control" name="performance_notes" rows="4">{{ form_data.performance_notes }}</textarea>
+      </div>
+      <div class="col-md-6">
+        <label class="form-label">Mobile Speed Screenshot(s)</label>
+        <div class="d-flex gap-2 align-items-start"><input class="form-control js-file-input" type="file" name="mobile_speed" accept="image/png,image/jpeg,image/webp" multiple><button type="button" class="btn btn-outline-secondary btn-sm js-clear-file">Clear</button></div><div class="small text-muted mt-1 js-file-names"></div>
+        <div class="hint">Optional. PNG/JPG/WEBP, max 6MB each.</div>
+      </div>
+      <div class="col-md-6">
+        <label class="form-label">Desktop Speed Screenshot(s)</label>
+        <div class="d-flex gap-2 align-items-start"><input class="form-control js-file-input" type="file" name="desktop_speed" accept="image/png,image/jpeg,image/webp" multiple><button type="button" class="btn btn-outline-secondary btn-sm js-clear-file">Clear</button></div><div class="small text-muted mt-1 js-file-names"></div>
+        <div class="hint">Optional. PNG/JPG/WEBP, max 6MB each.</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card mb-3">
+    <div class="card-header fw-semibold">6. Off-Page SEO Elements</div>
+    <div class="card-body row g-3">
+      <div class="col-12">
+        <label class="form-label">Notes</label>
+        <textarea class="form-control" name="offpage_notes" rows="4">{{ form_data.offpage_notes }}</textarea>
+      </div>
+      <div class="col-md-6">
+        <label class="form-label">Backlinks Screenshot(s)</label>
+        <div class="d-flex gap-2 align-items-start"><input class="form-control js-file-input" type="file" name="offpage_backlinks" accept="image/png,image/jpeg,image/webp" multiple><button type="button" class="btn btn-outline-secondary btn-sm js-clear-file">Clear</button></div><div class="small text-muted mt-1 js-file-names"></div>
+      </div>
+      <div class="col-md-6">
+        <label class="form-label">Domain Authority Screenshot(s)</label>
+        <div class="d-flex gap-2 align-items-start"><input class="form-control js-file-input" type="file" name="offpage_da" accept="image/png,image/jpeg,image/webp" multiple><button type="button" class="btn btn-outline-secondary btn-sm js-clear-file">Clear</button></div><div class="small text-muted mt-1 js-file-names"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card mb-3">
+    <div class="card-header fw-semibold">7. Additional Screenshots / Evidence</div>
+    <div class="card-body">
+      <div class="d-flex gap-2 align-items-start"><input class="form-control js-file-input" type="file" name="additional" accept="image/png,image/jpeg,image/webp" multiple><button type="button" class="btn btn-outline-secondary btn-sm js-clear-file">Clear</button></div><div class="small text-muted mt-1 js-file-names"></div>
+      <div class="hint mt-2">Optional extra screenshots to include at the end of the report.</div>
+    </div>
+  </div>
+
+  <div class="card mb-3">
+    <div class="card-header fw-semibold">8. Recommendations & Next Steps</div>
+    <div class="card-body">
+      <div class="hint mb-2">One item per line.</div>
+      <textarea class="form-control" name="recommendations" rows="5">{{ form_data.recommendations }}</textarea>
+    </div>
+  </div>
+
+  <div class="d-flex flex-wrap gap-2 mb-4">
+    <button class="btn btn-brand" type="submit" name="output_format" value="pdf">Download PDF</button>
+    <a class="btn btn-outline-secondary" href="/crawler/runs/{{ run.id }}">Cancel</a>
+  </div>
+</form>
+{% endblock %}
+

@@ -77,6 +77,29 @@
   </div>
 
   <div class="col-lg-5">
+    <div class="card mb-3">
+      <div class="card-header">Manual verification</div>
+      <div class="card-body">
+        <form method="post" action="/placements/{{ placement.id }}/manual-verify" data-once>
+          {{ ui.csrf_field() }}
+          <div class="mb-2">
+            <label class="form-label" for="manual_status">Status</label>
+            <select class="form-select" id="manual_status" name="status">
+              {% for s in ['Link Found','Nofollow','Sponsored','UGC','Link Missing','Anchor Text Mismatch','Wrong Destination','Wrong Destination (Unrelated)','Access Blocked','Verification Inconclusive','Timeout','DNS Failure','TLS/SSL Error','Connection Error','Source Page 404','Source Page 410','Source Page Server Error','Source Page Redirect','Unsupported Content Type','Parsing Error','Response Too Large','Needs Source URL','Pending Verification','Target Page Error'] %}
+              <option value="{{ s }}" {{ 'selected' if placement.verification_status == s }}>{{ s }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="mb-2">
+            <label class="form-label" for="manual_note">Note</label>
+            <textarea class="form-control" id="manual_note" name="note" rows="2" placeholder="Optional: what you saw in the browser/manual check"></textarea>
+          </div>
+          <button class="btn btn-sm btn-outline-brand" type="submit">Save manual result</button>
+          <div class="help-block mt-2">Use this when automated checks are blocked/inconclusive. This records a manual review; it does not bypass site protections.</div>
+        </form>
+      </div>
+    </div>
+
     <div class="card">
       <div class="card-header">Edit placement</div>
       <div class="card-body">
@@ -228,3 +251,4 @@
   </div>
 </div>
 {% endblock %}
+

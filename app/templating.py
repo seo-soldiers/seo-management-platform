@@ -39,7 +39,10 @@ def _asset_version() -> str:
 
     global _ASSET_VERSION_CHECKED_AT, _ASSET_VERSION_CACHE
     now = time.monotonic()
-    if now - _ASSET_VERSION_CHECKED_AT < 1.0:
+    # Production static files only change on deploy, so a short cache is
+    # plenty. Development keeps a small window so edits still show up quickly.
+    interval = 30.0 if get_settings().is_production else 2.0
+    if now - _ASSET_VERSION_CHECKED_AT < interval:
         return _ASSET_VERSION_CACHE
     latest = 0
     static_dir = BASE_DIR / "static"
@@ -147,6 +150,14 @@ def render(request: Request, template: str, context: dict | None = None):
         "display_name": getattr(user, "display_name", None),
         "role": getattr(user, "role", None),
         "is_admin": bool(getattr(user, "role", None) == "admin"),
+        "gsc_available": any(
+            getattr(r, "path", None) == "/gsc"
+            or any(
+                getattr(rr, "path", None) == "/gsc"
+                for rr in getattr(getattr(r, "original_router", None) or getattr(r, "router", None), "routes", [])
+            )
+            for r in request.app.routes
+        ),
     }
     data.update(context or {})
     templates.env.globals["asset_version"] = _asset_version()

@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, Request
-from sqlalchemy import select
+from sqlalchemy import func, literal, select, union_all
 from sqlalchemy.orm import Session
 
 from ..database import get_db
@@ -17,7 +17,7 @@ from ..models import (
     HttpCheckRun,
     Project,
 )
-from ..search import matches
+from ..search import text_clause
 from ..templating import render
 from ._helpers import (
     active_projects,
@@ -30,12 +30,99 @@ from ._helpers import (
 router = APIRouter()
 
 
-def _normalize(value: datetime | None) -> datetime:
-    if value is None:
-        return datetime.min.replace(tzinfo=timezone.utc)
-    if value.tzinfo is None:
-        return value.replace(tzinfo=timezone.utc)
-    return value
+def _history_runs():
+    """Union the three run tables into one paginatable result set."""
+
+    http = (
+        select(
+            literal("http").label("kind"),
+            HttpCheckRun.id.label("id"),
+            HttpCheckRun.label.label("label"),
+            HttpCheckRun.status.label("status"),
+            HttpCheckRun.run_type.label("run_type"),
+            HttpCheckRun.created_at.label("created_at"),
+            HttpCheckRun.completed_at.label("completed_at"),
+            HttpCheckRun.total_urls.label("total"),
+            HttpCheckRun.checked_count.label("checked"),
+            HttpCheckRun.changed_count.label("changed"),
+            HttpCheckRun.error_message.label("error"),
+            HttpCheckRun.started_at.label("started_at"),
+            HttpCheckRun.project_id.label("project_id"),
+            Project.name.label("project_name"),
+        )
+        .join(Project, Project.id == HttpCheckRun.project_id, isouter=True)
+        .where(HttpCheckRun.deleted_at.is_(None))
+    )
+    backlink = (
+        select(
+            literal("backlink").label("kind"),
+            BacklinkCheckRun.id.label("id"),
+            BacklinkCheckRun.label.label("label"),
+            BacklinkCheckRun.status.label("status"),
+            BacklinkCheckRun.run_type.label("run_type"),
+            BacklinkCheckRun.created_at.label("created_at"),
+            BacklinkCheckRun.completed_at.label("completed_at"),
+            BacklinkCheckRun.total_placements.label("total"),
+            BacklinkCheckRun.checked_count.label("checked"),
+            BacklinkCheckRun.changed_count.label("changed"),
+            BacklinkCheckRun.error_message.label("error"),
+            BacklinkCheckRun.started_at.label("started_at"),
+            BacklinkCheckRun.project_id.label("project_id"),
+            Project.name.label("project_name"),
+        )
+        .join(Project, Project.id == BacklinkCheckRun.project_id, isouter=True)
+        .where(BacklinkCheckRun.deleted_at.is_(None))
+    )
+    crawl = (
+        select(
+            literal("crawl").label("kind"),
+            CrawlRun.id.label("id"),
+            CrawlRun.start_url.label("label"),
+            CrawlRun.status.label("status"),
+            literal("manual").label("run_type"),
+            CrawlRun.created_at.label("created_at"),
+            CrawlRun.completed_at.label("completed_at"),
+            CrawlRun.total_pages.label("total"),
+            CrawlRun.crawled_count.label("checked"),
+            literal(0).label("changed"),
+            CrawlRun.error_message.label("error"),
+            CrawlRun.started_at.label("started_at"),
+            CrawlRun.project_id.label("project_id"),
+            Project.name.label("project_name"),
+        )
+        .join(Project, Project.id == CrawlRun.project_id, isouter=True)
+        .where(CrawlRun.deleted_at.is_(None))
+    )
+    return union_all(http, backlink, crawl).subquery("history_runs")
+
+
+def _history_item(row) -> dict:
+    kind = row["kind"]
+    if kind == "http":
+        label = row["label"] or f"HTTP check #{row['id']}"
+        url = f"/http-checker/runs/{row['id']}"
+    elif kind == "backlink":
+        label = row["label"] or f"Backlink check #{row['id']}"
+        url = f"/backlink-checker/runs/{row['id']}"
+    else:
+        label = f"Crawl {row['label']}" if row["label"] else f"Crawl #{row['id']}"
+        url = f"/crawler/runs/{row['id']}"
+    return {
+        "kind": kind,
+        "id": row["id"],
+        "label": label,
+        "status": row["status"],
+        "run_type": row["run_type"],
+        "created_at": row["created_at"],
+        "completed_at": row["completed_at"],
+        "total": row["total"],
+        "checked": row["checked"],
+        "changed": row["changed"],
+        "error": row["error"],
+        "url": url,
+        "duration": run_duration(row["started_at"], row["completed_at"]),
+        "project_id": row["project_id"],
+    }
 
 
 @router.get("/history")
@@ -48,116 +135,48 @@ def history(
     q: str = "",
 ):
     selected = project_arg(request)
-    names = {p.id: p.name for p in db.execute(select(Project)).scalars().all()}
-    items: list[dict] = []
-    if kind in {"", "http"}:
-        stmt = select(HttpCheckRun).order_by(HttpCheckRun.created_at.desc()).limit(200)
-        if selected:
-            stmt = stmt.where(HttpCheckRun.project_id == selected)
-        stmt = stmt.where(HttpCheckRun.deleted_at.is_(None))
-        if status:
-            stmt = stmt.where(HttpCheckRun.status == status)
-        if changed:
-            stmt = stmt.where(HttpCheckRun.changed_count > 0)
-        for run in db.execute(stmt).scalars().all():
-            items.append(
-                {
-                    "kind": "http",
-                    "id": run.id,
-                    "label": run.label or f"HTTP check #{run.id}",
-                    "status": run.status,
-                    "run_type": run.run_type,
-                    "created_at": run.created_at,
-                    "completed_at": run.completed_at,
-                    "total": run.total_urls,
-                    "checked": run.checked_count,
-                    "changed": run.changed_count,
-                    "error": run.error_message,
-                    "url": f"/http-checker/runs/{run.id}",
-                    "duration": run_duration(run.started_at, run.completed_at),
-                    "project_id": run.project_id,
-                }
-            )
-    if kind in {"", "backlink"}:
-        stmt = (
-            select(BacklinkCheckRun)
-            .order_by(BacklinkCheckRun.created_at.desc())
-            .limit(200)
-        )
-        if selected:
-            stmt = stmt.where(BacklinkCheckRun.project_id == selected)
-        stmt = stmt.where(BacklinkCheckRun.deleted_at.is_(None))
-        if status:
-            stmt = stmt.where(BacklinkCheckRun.status == status)
-        if changed:
-            stmt = stmt.where(BacklinkCheckRun.changed_count > 0)
-        for run in db.execute(stmt).scalars().all():
-            items.append(
-                {
-                    "kind": "backlink",
-                    "id": run.id,
-                    "label": run.label or f"Backlink check #{run.id}",
-                    "status": run.status,
-                    "run_type": run.run_type,
-                    "created_at": run.created_at,
-                    "completed_at": run.completed_at,
-                    "total": run.total_placements,
-                    "checked": run.checked_count,
-                    "changed": run.changed_count,
-                    "error": run.error_message,
-                    "url": f"/backlink-checker/runs/{run.id}",
-                    "duration": run_duration(run.started_at, run.completed_at),
-                    "project_id": run.project_id,
-                }
-            )
-    if kind in {"", "crawl"}:
-        stmt = select(CrawlRun).order_by(CrawlRun.created_at.desc()).limit(200)
-        if selected:
-            stmt = stmt.where(CrawlRun.project_id == selected)
-        stmt = stmt.where(CrawlRun.deleted_at.is_(None))
-        if status:
-            stmt = stmt.where(CrawlRun.status == status)
-        for run in db.execute(stmt).scalars().all():
-            items.append(
-                {
-                    "kind": "crawl",
-                    "id": run.id,
-                    "label": f"Crawl {run.start_url}",
-                    "status": run.status,
-                    "run_type": run.run_type if hasattr(run, "run_type") else "manual",
-                    "created_at": run.created_at,
-                    "completed_at": run.completed_at,
-                    "total": run.total_pages,
-                    "checked": run.crawled_count,
-                    "changed": 0,
-                    "error": run.error_message,
-                    "url": f"/crawler/runs/{run.id}",
-                    "duration": run_duration(run.started_at, run.completed_at),
-                    "project_id": run.project_id,
-                }
-            )
-    if q.strip():
-        items = [
-            item
-            for item in items
-            if matches(
-                q,
-                item["label"],
-                item["kind"],
-                item["status"],
-                item["run_type"],
-                item["error"],
-                names.get(item["project_id"], ""),
-            )
-        ]
-    items.sort(key=lambda item: _normalize(item["created_at"]), reverse=True)
-    total = len(items)
-    per_page = per_page_arg(request, 100)
+    runs = _history_runs()
+    clauses = []
+    if kind in {"http", "backlink", "crawl"}:
+        clauses.append(runs.c.kind == kind)
+    if selected:
+        clauses.append(runs.c.project_id == selected)
+    if status:
+        clauses.append(runs.c.status == status)
+    if changed:
+        clauses.append(runs.c.changed > 0)
+    search_clause = text_clause(
+        db,
+        q,
+        [
+            runs.c.label,
+            runs.c.kind,
+            runs.c.status,
+            runs.c.run_type,
+            runs.c.error,
+            runs.c.project_name,
+        ],
+    )
+    if search_clause is not None:
+        clauses.append(search_clause)
+
+    count_stmt = select(func.count()).select_from(runs)
+    stmt = select(runs)
+    if clauses:
+        count_stmt = count_stmt.where(*clauses)
+        stmt = stmt.where(*clauses)
+    total = int(db.execute(count_stmt).scalar_one() or 0)
+    per_page = min(per_page_arg(request, 100), 200)
     pages = max(1, (total + per_page - 1) // per_page)
     page_no = min(max(1, page_arg(request)), pages)
     start = (page_no - 1) * per_page
+    rows = db.execute(
+        stmt.order_by(runs.c.created_at.desc(), runs.c.id.desc())
+        .offset(start)
+        .limit(per_page)
+    ).mappings().all()
     page = {
-        "items": items[start : start + per_page],
+        "items": [_history_item(row) for row in rows],
         "total": total,
         "page": page_no,
         "per_page": per_page,
@@ -167,6 +186,7 @@ def history(
         "start": start + 1 if total else 0,
         "end": min(start + per_page, total),
     }
+    names = {p.id: p.name for p in db.execute(select(Project)).scalars().all()}
     return render(
         request,
         "history.html",

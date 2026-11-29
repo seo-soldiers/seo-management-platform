@@ -43,6 +43,55 @@
 
   <div class="col-lg-4">
     <div class="card mb-3">
+      <div class="card-header">
+        Google Search Console
+        {% if gsc.connected %}
+        <span class="badge badge-success">Connected</span>
+        {% elif gsc.configured %}
+        <span class="badge badge-attention">Not connected</span>
+        {% else %}
+        <span class="badge badge-neutral">Not configured</span>
+        {% endif %}
+      </div>
+      <div class="card-body">
+        {% if not gsc.configured %}
+          <p class="hint mb-0">Add <code>GSC_CLIENT_ID</code>, <code>GSC_CLIENT_SECRET</code> and <code>GSC_REDIRECT_URI</code> to <code>.env</code>, then restart the server.</p>
+        {% elif gsc.connected %}
+          <p class="hint mb-2">Connected with read-only Search Console access.</p>
+          {% if gsc.error %}
+            <div class="alert alert-warning py-2 mb-2">{{ gsc.error }}</div>
+          {% endif %}
+          {% if gsc.sites %}
+            <div class="hint mb-2"><strong>Accessible properties:</strong></div>
+            <ul class="mb-2 ps-3 hint">
+              {% for site in gsc.sites %}
+              <li><span class="mono">{{ site.siteUrl }}</span> <span class="text-muted">({{ site.permissionLevel }})</span></li>
+              {% endfor %}
+            </ul>
+          {% else %}
+            <p class="hint mb-2">No accessible properties returned yet.</p>
+          {% endif %}
+          <div class="d-flex gap-2 flex-wrap">
+            <form method="post" action="/settings/gsc/test" class="m-0">
+              {{ ui.csrf_field() }}
+              <button class="btn btn-sm btn-outline-brand" type="submit">Test API</button>
+            </form>
+            <form method="post" action="/settings/gsc/disconnect" class="m-0" data-confirm="Disconnect Google Search Console?">
+              {{ ui.csrf_field() }}
+              <button class="btn btn-sm btn-outline-danger" type="submit">Disconnect</button>
+            </form>
+          </div>
+        {% else %}
+          <p class="hint mb-2">Connect a Google account that has access to your Search Console properties. The app requests read-only <code>webmasters.readonly</code> access.</p>
+          <form method="post" action="/settings/gsc/connect" class="m-0">
+            {{ ui.csrf_field() }}
+            <button class="btn btn-sm btn-brand" type="submit">Connect Google Search Console</button>
+          </form>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="card mb-3">
       <div class="card-header">Housekeeping</div>
       <div class="card-body">
         <form method="post" action="/settings/cleanup-login-attempts" data-confirm="Delete old login attempt records?">
@@ -82,3 +131,4 @@
   </div>
 </div>
 {% endblock %}
+

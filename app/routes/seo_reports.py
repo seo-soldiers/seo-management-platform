@@ -4,8 +4,12 @@ from __future__ import annotations
 
 import asyncio
 import io
+import threading
+import uuid
 from datetime import date, datetime, timedelta, timezone
 from urllib.parse import urlsplit
+
+import httpx
 
 from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import JSONResponse, RedirectResponse, StreamingResponse
@@ -19,7 +23,7 @@ from ..url_utils import host_in_scope
 from ..database import SessionLocal, get_db
 from ..dependencies import admin_user
 from ..exporter import ReportData, csv_bytes, safe_filename, xlsx_bytes
-from ..models import SeoReportImpression, SeoReportPage, SeoReportProject, SeoReportRankingTarget, SeoReportRankingUpdate, SeoReportTeamMember, SeoReportTeamMemberLeave, User
+from ..models import SeoReportDabl, SeoReportImpression, SeoReportPage, SeoReportProject, SeoReportRankingTarget, SeoReportRankingUpdate, SeoReportTeamMember, SeoReportTeamMemberLeave, User
 from ..templating import render
 from ..url_utils import URLValidationError, normalize_url
 from ._helpers import flash_error, flash_success
@@ -61,6 +65,209 @@ def seo_reports_index(
     )
 
 
+@router.get("/seo-reports/overview")
+def seo_reports_overview(
+    request: Request,
+    db: Session = Depends(get_db),
+    _admin: User = Depends(admin_user),
+    demo: str = "",
+    project_id: int | None = None,
+):
+    projects = list(
+        db.execute(select(SeoReportProject).order_by(SeoReportProject.name.asc())).scalars().all()
+    )
+
+    # Latest ranking update per target
+    latest_rank_sq = (
+        select(
+            SeoReportRankingUpdate.target_id.label("target_id"),
+            func.max(SeoReportRankingUpdate.checked_date).label("max_date"),
+        )
+        .group_by(SeoReportRankingUpdate.target_id)
+        .subquery()
+    )
+    latest_updates = {
+        r.target_id: r
+        for r in db.execute(
+            select(SeoReportRankingUpdate).join(
+                latest_rank_sq,
+                (SeoReportRankingUpdate.target_id == latest_rank_sq.c.target_id)
+                & (SeoReportRankingUpdate.checked_date == latest_rank_sq.c.max_date),
+            )
+        )
+        .scalars()
+        .all()
+    }
+
+    targets = list(db.execute(select(SeoReportRankingTarget)).scalars().all())
+    targets_by_project: dict[int, list[SeoReportRankingTarget]] = {}
+    for t in targets:
+        targets_by_project.setdefault(t.project_id, []).append(t)
+
+    # Latest DABL per project
+    latest_dabl_sq = (
+        select(
+            SeoReportDabl.project_id.label("project_id"),
+            func.max(SeoReportDabl.date).label("max_date"),
+        )
+        .group_by(SeoReportDabl.project_id)
+        .subquery()
+    )
+    latest_dabl = {
+        r.project_id: r
+        for r in db.execute(
+            select(SeoReportDabl).join(
+                latest_dabl_sq,
+                (SeoReportDabl.project_id == latest_dabl_sq.c.project_id)
+                & (SeoReportDabl.date == latest_dabl_sq.c.max_date),
+            )
+        )
+        .scalars()
+        .all()
+    }
+
+    rows = []
+    totals = {"total": 0, "ranking": 0, "not_ranking": 0}
+    for i, p in enumerate(projects, start=1):
+        pts = targets_by_project.get(p.id, [])
+        total_primary = len(pts)
+        ranking = 0
+        for t in pts:
+            lu = latest_updates.get(t.id)
+            pos = lu.position if lu else None
+            status = (lu.status if lu else "not_ranking") or "not_ranking"
+            is_ranked = bool(pos is not None and int(pos) > 0 and status != "not_ranking")
+            if is_ranked:
+                ranking += 1
+        not_ranking = total_primary - ranking
+        ranking_percent = (ranking / total_primary * 100) if total_primary else 0.0
+        dabl = latest_dabl.get(p.id)
+        rows.append(
+            {
+                "sno": i,
+                "project": p,
+                "team_member": p.team_member.name if p.team_member else "",
+                "total_primary": total_primary,
+                "ranking": ranking,
+                "not_ranking": not_ranking,
+                "ranking_percent": ranking_percent,
+                "da": dabl.domain_authority if dabl and dabl.domain_authority is not None else None,
+                "backlinks": dabl.backlinks if dabl else None,
+                "ref_domains": dabl.referring_domains if dabl else None,
+                "da_date": dabl.date if dabl else None,
+            }
+        )
+        totals["total"] += total_primary
+        totals["ranking"] += ranking
+        totals["not_ranking"] += not_ranking
+
+    totals["ranking_percent"] = (totals["ranking"] / totals["total"] * 100) if totals["total"] else 0.0
+    totals["not_ranking_percent"] = (100 - totals["ranking_percent"]) if totals["total"] else 0.0
+
+    force_demo = str(demo).strip() == "1"
+    show_demo = force_demo or (not rows)
+    if show_demo:
+        sample = [
+            ("Freshora Digital Technologies", "Joyel", "active", 104, 64, 47, "5.3k", 568),
+            ("KV Cleaning Group", "Midhun", "active", 59, 47, 47, "292k", 670),
+            ("Wellspring Talent Solutions", "Ragavi", "active", 39, 29, 45, "298k", 704),
+            ("Trichy Web Development", "Vijayalakshmi", "active", 24, 24, 34, "3.2k", 400),
+            ("Trichy Digital Marketing", "Joyel", "active", 22, 20, 33, "270k", 129),
+            ("Madurai Meenakshi Travels", "Vijayalakshmi", "active", 34, 27, 32, "298k", 463),
+        ]
+        rows = []
+        totals = {"total": 0, "ranking": 0, "not_ranking": 0}
+        for i, (name, tm, status, total_primary, ranking, da, backlinks, ref_domains) in enumerate(sample, start=1):
+            not_ranking = max(0, total_primary - ranking)
+            ranking_percent = (ranking / total_primary * 100) if total_primary else 0.0
+            rows.append({
+                "sno": i,
+                "project": type("P", (), {"id": i, "name": name, "website_url": "", "status": status})(),
+                "team_member": tm,
+                "total_primary": total_primary,
+                "ranking": ranking,
+                "not_ranking": not_ranking,
+                "ranking_percent": ranking_percent,
+                "da": da,
+                "backlinks": backlinks,
+                "ref_domains": str(ref_domains),
+                "da_date": date.today(),
+            })
+            totals["total"] += total_primary
+            totals["ranking"] += ranking
+            totals["not_ranking"] += not_ranking
+        totals["ranking_percent"] = (totals["ranking"] / totals["total"] * 100) if totals["total"] else 0.0
+        totals["not_ranking_percent"] = (100 - totals["ranking_percent"]) if totals["total"] else 0.0
+
+    all_projects = projects
+    selected_project_id = project_id
+    if selected_project_id:
+        rows = [r for r in rows if getattr(r.get("project"), "id", None) == selected_project_id]
+        totals = {"total": 0, "ranking": 0, "not_ranking": 0}
+        for r in rows:
+            totals["total"] += r.get("total_primary", 0)
+            totals["ranking"] += r.get("ranking", 0)
+            totals["not_ranking"] += r.get("not_ranking", 0)
+        totals["ranking_percent"] = (totals["ranking"] / totals["total"] * 100) if totals["total"] else 0.0
+        totals["not_ranking_percent"] = (100 - totals["ranking_percent"]) if totals["total"] else 0.0
+
+    def _num(v):
+        if v is None:
+            return None
+        s = str(v).strip().lower().replace(",", "")
+        try:
+            if s.endswith("k"):
+                return float(s[:-1]) * 1000
+            if s.endswith("m"):
+                return float(s[:-1]) * 1000000
+            return float(s)
+        except Exception:
+            return None
+
+    chart = {
+        "labels": [r["project"].name for r in rows],
+        "ranking": [r["ranking"] for r in rows],
+        "not_ranking": [r["not_ranking"] for r in rows],
+        "ranking_percent": [round(r["ranking_percent"], 1) for r in rows],
+        "da": [r["da"] for r in rows],
+        "backlinks": [_num(r["backlinks"]) for r in rows],
+        "ref_domains": [_num(r["ref_domains"]) for r in rows],
+    }
+    return render(
+        request,
+        "seo_reports/overview.html",
+        {
+            "page_title": "SEO Overview",
+            "rows": rows,
+            "totals": totals,
+            "chart": chart,
+            "all_projects": all_projects,
+            "selected_project_id": selected_project_id,
+            "is_demo": show_demo and not any(hasattr(r.get("project"), "__table__") for r in rows),
+        },
+    )
+
+
+def _norm_serp_url(u: str | None) -> str:
+    if not u:
+        return ""
+    try:
+        raw = str(u).strip()
+        if not raw:
+            return ""
+        if "://" not in raw:
+            raw = "https://" + raw
+        p = urlsplit(raw)
+        host = (p.hostname or "").lower()
+        if host.startswith("www."):
+            host = host[4:]
+        path = (p.path or "/").rstrip("/") or "/"
+        return f"{host}{path}".lower()
+    except Exception:
+        return str(u or "").strip().lower().rstrip("/")
+
+
+
 @router.get("/seo-reports/projects/new")
 def seo_report_project_new(
     _request: Request,
@@ -74,10 +281,10 @@ def seo_report_project_create(
     request: Request,
     db: Session = Depends(get_db),
     _admin: User = Depends(admin_user),
-    name: str = Form(...),
+    name: str = Form(""),
     website_url: str = Form(""),
     status: str = Form("active"),
-    team_member_id: int | None = Form(None),
+    team_member_id: str = Form(""),
     start_date: str = Form(""),
     end_date: str = Form(""),
 ):
@@ -106,7 +313,14 @@ def seo_report_project_create(
         flash_error(request, "End date cannot be earlier than start date.")
         return RedirectResponse("/seo-reports/projects/new", status_code=303)
 
-    member = db.get(SeoReportTeamMember, team_member_id) if team_member_id else None
+    member_id: int | None = None
+    raw_member = (team_member_id or "").strip()
+    if raw_member:
+        try:
+            member_id = int(raw_member)
+        except Exception:
+            member_id = None
+    member = db.get(SeoReportTeamMember, member_id) if member_id else None
     project = SeoReportProject(
         name=name,
         website_url=normalized_website,
@@ -117,7 +331,7 @@ def seo_report_project_create(
     )
     db.add(project)
     db.commit()
-    flash_success(request, f"Project “{project.name}” created.")
+    flash_success(request, f'Project "{project.name}" created.')
     return RedirectResponse("/seo-reports", status_code=303)
 
 
@@ -149,10 +363,10 @@ def seo_report_project_edit(
     project_id: int,
     db: Session = Depends(get_db),
     _admin: User = Depends(admin_user),
-    name: str = Form(...),
+    name: str = Form(""),
     website_url: str = Form(""),
     status: str = Form("active"),
-    team_member_id: int | None = Form(None),
+    team_member_id: str = Form(""),
     start_date: str = Form(""),
     end_date: str = Form(""),
 ):
@@ -187,7 +401,14 @@ def seo_report_project_edit(
         flash_error(request, "End date cannot be earlier than start date.")
         return RedirectResponse(f"/seo-reports/projects/{project.id}/edit", status_code=303)
 
-    member = db.get(SeoReportTeamMember, team_member_id) if team_member_id else None
+    member_id: int | None = None
+    raw_member = (team_member_id or "").strip()
+    if raw_member:
+        try:
+            member_id = int(raw_member)
+        except Exception:
+            member_id = None
+    member = db.get(SeoReportTeamMember, member_id) if member_id else None
     project.name = name
     project.status = "archived" if (status or "").strip().lower() == "archived" else "active"
     project.team_member_id = member.id if member else None
@@ -1008,37 +1229,6 @@ def seo_report_project_pages_verify_all(
     return RedirectResponse(f"/seo-reports/projects/{project.id}/pages", status_code=303)
 
 
-@router.post("/seo-reports/projects/{project_id}/pages/delete")
-def seo_report_project_pages_delete(
-    request: Request,
-    project_id: int,
-    db: Session = Depends(get_db),
-    _admin: User = Depends(admin_user),
-    page_ids: list[int] = Form(default=[]),
-):
-    project = db.get(SeoReportProject, project_id)
-    if project is None:
-        flash_error(request, "SEO report project not found.")
-        return RedirectResponse("/seo-reports", status_code=303)
-    ids = [int(i) for i in (page_ids or []) if str(i).strip()]
-    if not ids:
-        flash_error(request, "Select at least one page to delete.")
-        return RedirectResponse(f"/seo-reports/projects/{project.id}/pages", status_code=303)
-    rows = list(
-        db.execute(
-            select(SeoReportPage).where(
-                SeoReportPage.project_id == project.id,
-                SeoReportPage.id.in_(ids),
-            )
-        ).scalars().all()
-    )
-    for row in rows:
-        db.delete(row)
-    db.commit()
-    flash_success(request, f"Deleted {len(rows)} selected page(s).")
-    return RedirectResponse(f"/seo-reports/projects/{project.id}/pages", status_code=303)
-
-
 @router.get("/seo-reports/impressions")
 def seo_report_impressions(
     request: Request,
@@ -1312,6 +1502,371 @@ async def seo_report_impressions_bulk(
     return RedirectResponse(f"/seo-reports/impressions{suffix}", status_code=303)
 
 
+# ---------------------------------------------------------------------------
+# DA / BL (Domain Authority & Backlinks) report
+# ---------------------------------------------------------------------------
+
+_DABL_FIELDS = [
+    "domain_authority", "backlinks", "backlinks_dofollow", "referring_domains", "referring_domains_dofollow",
+    "domain_authority_nowww", "backlinks_nowww", "backlinks_dofollow_nowww", "referring_domains_nowww", "referring_domains_dofollow_nowww",
+]
+_DABL_DOFOLLOW_FIELDS = {"backlinks_dofollow", "referring_domains_dofollow", "backlinks_dofollow_nowww", "referring_domains_dofollow_nowww"}
+
+
+def _normalize_dabl_value(field: str, val: str | None):
+    if val is None:
+        return None
+    v = str(val).strip()
+    if not v or v == "-":
+        return None
+    if field.startswith("domain_authority"):
+        if not v.lstrip("-").isdigit():
+            return None
+        n = int(v)
+        return max(0, min(100, n))
+    if field in _DABL_DOFOLLOW_FIELDS:
+        # accept 45, 45%, 0.45? keep simple: if numeric, append %
+        if v.endswith("%"):
+            return v
+        try:
+            float(v.replace(",", ""))
+            return f"{v}%"
+        except Exception:
+            return v
+    return v
+
+
+def _dabl_payload(form, prefix=""):
+    data = {}
+    for f in _DABL_FIELDS:
+        key = f"{prefix}{f}"
+        raw = form.get(key)
+        data[f] = _normalize_dabl_value(f, raw)
+    return data
+
+
+@router.get("/seo-reports/dabl")
+def seo_report_dabl(
+    request: Request,
+    project_id: int | None = None,
+    db: Session = Depends(get_db),
+    _admin: User = Depends(admin_user),
+):
+    projects = list(db.execute(select(SeoReportProject).where(SeoReportProject.status == 'active').order_by(SeoReportProject.name)).scalars().all())
+    selected = db.get(SeoReportProject, project_id) if project_id else (projects[0] if projects else None)
+    if selected and selected.status != 'active':
+        selected = projects[0] if projects else None
+    entries = []
+    chart_labels, chart_da, chart_backlinks = [], [], []
+    latest = None
+    def _dabl_num(val):
+        if val is None:
+            return None
+        s = str(val).replace(",", "").strip().lower().replace("%", "")
+        if not s or s == "-":
+            return None
+        try:
+            if s.endswith("k"):
+                return float(s[:-1]) * 1000
+            if s.endswith("m"):
+                return float(s[:-1]) * 1000000
+            return float(s)
+        except Exception:
+            return None
+
+    def _dabl_change(cur, prev):
+        c, p = _dabl_num(cur), _dabl_num(prev)
+        if c is None or p is None:
+            return None
+        if p == 0:
+            return 0.0 if c == 0 else None
+        return round(((c - p) / p) * 100, 1)
+
+    latest_changes = {}
+    if selected:
+        rows = list(db.execute(
+            select(SeoReportDabl).where(SeoReportDabl.project_id == selected.id).order_by(SeoReportDabl.date.asc())
+        ).scalars().all())
+        for r in rows:
+            chart_labels.append(r.date.strftime("%d-%b"))
+            chart_da.append(r.domain_authority)
+            chart_backlinks.append(_dabl_num(r.backlinks))
+        entries = list(reversed(rows))
+        latest = rows[-1] if rows else None
+        prev_entry = rows[-2] if len(rows) > 1 else None
+        if latest:
+            pairs = {
+                "domain_authority": (latest.domain_authority, prev_entry.domain_authority if prev_entry else None),
+                "backlinks": (latest.backlinks, prev_entry.backlinks if prev_entry else None),
+                "referring_domains": (latest.referring_domains, prev_entry.referring_domains if prev_entry else None),
+                "backlinks_dofollow": (latest.backlinks_dofollow, prev_entry.backlinks_dofollow if prev_entry else None),
+                "backlinks_nowww": (latest.backlinks_nowww, prev_entry.backlinks_nowww if prev_entry else None),
+                "referring_domains_nowww": (latest.referring_domains_nowww, prev_entry.referring_domains_nowww if prev_entry else None),
+                "backlinks_dofollow_nowww": (latest.backlinks_dofollow_nowww, prev_entry.backlinks_dofollow_nowww if prev_entry else None),
+                "referring_domains_dofollow_nowww": (latest.referring_domains_dofollow_nowww, prev_entry.referring_domains_dofollow_nowww if prev_entry else None),
+            }
+            latest_changes = {k: _dabl_change(c, p) for k, (c, p) in pairs.items()}
+
+    # All-project summary: latest DA and change vs previous
+    project_summaries = []
+    for p in projects:
+        prow = list(db.execute(
+            select(SeoReportDabl).where(SeoReportDabl.project_id == p.id).order_by(SeoReportDabl.date.desc()).limit(2)
+        ).scalars().all())
+        cur = prow[0] if prow else None
+        prev = prow[1] if len(prow) > 1 else None
+        da_change = None
+        if cur and prev and cur.domain_authority is not None and prev.domain_authority is not None and prev.domain_authority != 0:
+            da_change = round(((cur.domain_authority - prev.domain_authority) / prev.domain_authority) * 100, 1)
+        elif cur and prev and cur.domain_authority is not None and prev.domain_authority is not None:
+            da_change = 0.0
+        project_summaries.append({
+            "project": p,
+            "latest": cur,
+            "previous": prev,
+            "da_change": da_change,
+        })
+
+    return render(
+        request,
+        "seo_reports/dabl.html",
+        {
+            "page_title": "DA / Backlinks",
+            "projects": projects,
+            "selected_project": selected,
+            "entries": entries,
+            "latest": latest,
+            "latest_changes": latest_changes,
+            "chart_labels": chart_labels,
+            "chart_da": chart_da,
+            "chart_backlinks": chart_backlinks,
+            "project_summaries": project_summaries,
+            "today": date.today(),
+        },
+    )
+
+
+@router.post("/seo-reports/dabl/bulk")
+async def seo_report_dabl_bulk(
+    request: Request,
+    db: Session = Depends(get_db),
+    _admin: User = Depends(admin_user),
+):
+    form = await request.form()
+    date_value = str(form.get("date_value") or "").strip()
+    try:
+        d = date.fromisoformat(date_value)
+    except Exception:
+        flash_error(request, "Invalid date.")
+        return RedirectResponse("/seo-reports/dabl", status_code=303)
+    saved = 0
+    projects = list(db.execute(select(SeoReportProject)).scalars().all())
+    for p in projects:
+        # only save if any field provided
+        any_val = False
+        data = {}
+        for f in _DABL_FIELDS:
+            raw = form.get(f"{f}_{p.id}")
+            val = str(raw).strip() if raw is not None else ""
+            if val:
+                any_val = True
+            data[f] = _normalize_dabl_value(f, raw)
+        if not any_val:
+            continue
+        existing = db.execute(select(SeoReportDabl).where(SeoReportDabl.project_id == p.id, SeoReportDabl.date == d)).scalar_one_or_none()
+        if existing:
+            for f, v in data.items():
+                setattr(existing, f, v)
+        else:
+            db.add(SeoReportDabl(project_id=p.id, date=d, **data))
+        saved += 1
+    db.commit()
+    flash_success(request, f"Saved DA/BL for {saved} project(s) on {d.isoformat()}.")
+    pid = form.get("project_id")
+    suffix = f"?project_id={pid}" if pid else ""
+    return RedirectResponse(f"/seo-reports/dabl{suffix}", status_code=303)
+
+
+@router.post("/seo-reports/dabl/{entry_id}/edit")
+async def seo_report_dabl_edit(
+    request: Request,
+    entry_id: int,
+    db: Session = Depends(get_db),
+    _admin: User = Depends(admin_user),
+):
+    entry = db.get(SeoReportDabl, entry_id)
+    if entry is None:
+        flash_error(request, "DA/BL entry not found.")
+        return RedirectResponse("/seo-reports/dabl", status_code=303)
+    form = await request.form()
+    project_id = int(str(form.get("project_id") or entry.project_id))
+    project = db.get(SeoReportProject, project_id)
+    if project is None:
+        flash_error(request, "Project not found.")
+        return RedirectResponse("/seo-reports/dabl", status_code=303)
+    try:
+        d = date.fromisoformat(str(form.get("date_value") or ""))
+    except Exception:
+        flash_error(request, "Invalid date.")
+        return RedirectResponse(f"/seo-reports/dabl?project_id={project_id}", status_code=303)
+    conflict = db.execute(select(SeoReportDabl).where(SeoReportDabl.project_id == project_id, SeoReportDabl.date == d, SeoReportDabl.id != entry.id)).scalar_one_or_none()
+    data = _dabl_payload(form)
+    if conflict:
+        for f, v in data.items():
+            setattr(conflict, f, v)
+        db.delete(entry)
+        db.commit()
+        flash_success(request, "DA/BL updated (merged with existing date entry).")
+        return RedirectResponse(f"/seo-reports/dabl?project_id={project_id}", status_code=303)
+    entry.project_id = project_id
+    entry.date = d
+    for f, v in data.items():
+        setattr(entry, f, v)
+    db.commit()
+    flash_success(request, "DA/BL entry updated.")
+    return RedirectResponse(f"/seo-reports/dabl?project_id={project_id}", status_code=303)
+
+
+@router.post("/seo-reports/dabl/{entry_id}/delete")
+def seo_report_dabl_delete(
+    request: Request,
+    entry_id: int,
+    db: Session = Depends(get_db),
+    _admin: User = Depends(admin_user),
+):
+    entry = db.get(SeoReportDabl, entry_id)
+    if entry is None:
+        flash_error(request, "DA/BL entry not found.")
+        return RedirectResponse("/seo-reports/dabl", status_code=303)
+    pid = entry.project_id
+    db.delete(entry)
+    db.commit()
+    flash_success(request, "DA/BL entry deleted.")
+    return RedirectResponse(f"/seo-reports/dabl?project_id={pid}", status_code=303)
+
+
+@router.post("/seo-reports/dabl/bulk-delete")
+async def seo_report_dabl_bulk_delete(
+    request: Request,
+    db: Session = Depends(get_db),
+    _admin: User = Depends(admin_user),
+):
+    form = await request.form()
+    raw_ids = form.getlist("entry_ids")
+    project_id = str(form.get("project_id") or "").strip()
+    ids: list[int] = []
+    for raw in raw_ids:
+        try:
+            ids.append(int(str(raw)))
+        except Exception:
+            continue
+    ids = list(dict.fromkeys(ids))
+    if not ids:
+        flash_error(request, "Select at least one DA/BL entry to delete.")
+        suffix = f"?project_id={project_id}" if project_id else ""
+        return RedirectResponse(f"/seo-reports/dabl{suffix}", status_code=303)
+
+    rows = list(db.execute(select(SeoReportDabl).where(SeoReportDabl.id.in_(ids))).scalars().all())
+    deleted = 0
+    pid = project_id
+    for row in rows:
+        pid = str(row.project_id)
+        db.delete(row)
+        deleted += 1
+    db.commit()
+    flash_success(request, f"Deleted {deleted} DA/BL entr{'y' if deleted == 1 else 'ies'}.")
+    suffix = f"?project_id={pid}" if pid else ""
+    return RedirectResponse(f"/seo-reports/dabl{suffix}", status_code=303)
+
+
+@router.get("/seo-reports/dabl/by-date")
+def seo_report_dabl_by_date(
+    date_value: str,
+    db: Session = Depends(get_db),
+    _admin: User = Depends(admin_user),
+):
+    try:
+        d = date.fromisoformat(date_value)
+    except Exception:
+        return {"ok": False, "items": []}
+    rows = list(db.execute(select(SeoReportDabl).where(SeoReportDabl.date == d)).scalars().all())
+    items = []
+    for r in rows:
+        item = {"project_id": r.project_id}
+        for f in _DABL_FIELDS:
+            item[f] = getattr(r, f)
+        items.append(item)
+    return {"ok": True, "items": items}
+
+
+@router.get("/seo-reports/dabl/view")
+def seo_report_dabl_view(
+    request: Request,
+    project_id: int | None = None,
+    db: Session = Depends(get_db),
+    _admin: User = Depends(admin_user),
+):
+    projects = list(db.execute(select(SeoReportProject).where(SeoReportProject.status == 'active').order_by(SeoReportProject.name)).scalars().all())
+    selected = db.get(SeoReportProject, project_id) if project_id else (projects[0] if projects else None)
+    # Build date -> {project_id: row}
+    all_rows = list(db.execute(select(SeoReportDabl).order_by(SeoReportDabl.date.asc())).scalars().all())
+    dates = sorted({r.date for r in all_rows})
+    by_date = {}
+    for r in all_rows:
+        by_date.setdefault(r.date, {})[r.project_id] = r
+    return render(
+        request,
+        "seo_reports/dabl_view.html",
+        {
+            "page_title": "DA / Backlinks - View",
+            "projects": projects,
+            "selected_project": selected,
+            "dates": dates,
+            "by_date": by_date,
+        },
+    )
+
+
+@router.get("/seo-reports/dabl/export")
+def seo_report_dabl_export(
+    request: Request,
+    project_id: int | None = None,
+    fmt: str = "xlsx",
+    db: Session = Depends(get_db),
+    _admin: User = Depends(admin_user),
+):
+    fmt = (fmt or "xlsx").lower().strip()
+    if fmt not in {"xlsx", "excel"}:
+        flash_error(request, "Only Excel export is supported.")
+        return RedirectResponse("/seo-reports/dabl", status_code=303)
+    project = db.get(SeoReportProject, project_id) if project_id else None
+    if project is None:
+        flash_error(request, "Project not found.")
+        return RedirectResponse("/seo-reports/dabl", status_code=303)
+    rows = list(db.execute(select(SeoReportDabl).where(SeoReportDabl.project_id == project.id).order_by(SeoReportDabl.date.asc())).scalars().all())
+    headers = ["Date", "DA", "Backlinks", "BL Dofollow", "RD", "RD Dofollow", "DA (no www)", "Backlinks (no www)", "BL Dofollow (no www)", "RD (no www)", "RD Dofollow (no www)"]
+    report = ReportData(
+        report_type="seo-report-dabl",
+        title=f"{project.name} - DA / Backlinks",
+        generated_at=datetime.now(timezone.utc),
+        filename=f"{project.name}-da-bl",
+        summary=[("Project", project.name), ("Entries", str(len(rows)))],
+        headers=headers,
+        notes=["SEO Report module DA/Backlinks export."],
+    )
+    for r in rows:
+        report.rows.append([
+            r.date.isoformat(), r.domain_authority, r.backlinks, r.backlinks_dofollow, r.referring_domains, r.referring_domains_dofollow,
+            r.domain_authority_nowww, r.backlinks_nowww, r.backlinks_dofollow_nowww, r.referring_domains_nowww, r.referring_domains_dofollow_nowww,
+        ])
+    filename = safe_filename(report.filename)
+    return StreamingResponse(
+        io.BytesIO(xlsx_bytes(report)),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{filename}.xlsx"'},
+    )
+
+
 @router.get("/seo-reports/team-members/leaves")
 def seo_report_all_team_member_leaves(
     request: Request,
@@ -1563,12 +2118,13 @@ def seo_report_project_rankings(
     project_id: int,
     status: str = "all",
     q: str = "",
+    tracking: str = "all",
     db: Session = Depends(get_db),
     _admin: User = Depends(admin_user),
 ):
     project, resp = _project_or_redirect(project_id, db, request)
     if resp: return resp
-    targets = list(db.execute(select(SeoReportRankingTarget).where(SeoReportRankingTarget.project_id == project.id).order_by(SeoReportRankingTarget.created_at.desc())).scalars().all())
+    targets = list(db.execute(select(SeoReportRankingTarget).where(SeoReportRankingTarget.project_id == project.id).order_by(SeoReportRankingTarget.created_at.asc(), SeoReportRankingTarget.id.asc())).scalars().all())
     latest_by_target: dict[int, SeoReportRankingUpdate] = {}
     prev_by_target: dict[int, SeoReportRankingUpdate] = {}
     if targets:
@@ -1581,7 +2137,8 @@ def seo_report_project_rankings(
                 prev_by_target[u.target_id] = u
     today = date.today(); week_ago = today - timedelta(days=7)
     rows = []; all_rows = []
-    counts = {"all": 0, "not_ranking": 0, "not_updated": 0, "page1": 0, "page2": 0, "page3": 0, "page_above3": 0}
+    counts = {"all": 0, "not_ranking": 0, "not_updated": 0, "page1": 0, "page2": 0, "page3": 0, "page4": 0, "page5plus": 0}
+    prev_counts = {"all": 0, "not_ranking": 0, "page1": 0, "page2": 0, "page3": 0, "page4": 0, "page5plus": 0}
     ql = (q or "").strip().lower()
     for t in targets:
         lu = latest_by_target.get(t.id)
@@ -1589,6 +2146,8 @@ def seo_report_project_rankings(
         not_ranking = _is_not_ranking(lu.position if lu else None, lu.serp_page if lu else None) if lu else True
         not_updated = (lu is None) or (lu.checked_date < week_ago)
         sp = lu.serp_page if lu and lu.serp_page is not None else None
+        prev_not_ranking = _is_not_ranking(pu.position if pu else None, pu.serp_page if pu else None) if pu else True
+        prev_sp = pu.serp_page if pu and pu.serp_page is not None else None
         # change: lower position is better
         change = None
         if lu and pu and lu.position is not None and pu.position is not None:
@@ -1597,12 +2156,20 @@ def seo_report_project_rankings(
         row = {"target": t, "latest": lu, "prev": pu, "change": change, "not_ranking": not_ranking, "not_updated": not_updated}
         all_rows.append(row)
         counts["all"] += 1
+        prev_counts["all"] += 1
         if not_ranking: counts["not_ranking"] += 1
+        if prev_not_ranking: prev_counts["not_ranking"] += 1
         if not_updated: counts["not_updated"] += 1
         if sp == 1: counts["page1"] += 1
         elif sp == 2: counts["page2"] += 1
         elif sp == 3: counts["page3"] += 1
-        elif sp is not None and sp > 3: counts["page_above3"] += 1
+        elif sp == 4: counts["page4"] += 1
+        elif sp is not None and sp >= 5: counts["page5plus"] += 1
+        if prev_sp == 1: prev_counts["page1"] += 1
+        elif prev_sp == 2: prev_counts["page2"] += 1
+        elif prev_sp == 3: prev_counts["page3"] += 1
+        elif prev_sp == 4: prev_counts["page4"] += 1
+        elif prev_sp is not None and prev_sp >= 5: prev_counts["page5plus"] += 1
         if ql and ql not in (t.url or "").lower() and ql not in (t.keyword or "").lower():
             continue
         if status == "not_updated" and not not_updated: continue
@@ -1610,8 +2177,34 @@ def seo_report_project_rankings(
         if status == "page1" and sp != 1: continue
         if status == "page2" and sp != 2: continue
         if status == "page3" and sp != 3: continue
-        if status == "page_above3" and not (sp is not None and sp > 3): continue
+        if status == "page4" and sp != 4: continue
+        if status == "page5plus" and not (sp is not None and sp >= 5): continue
+        if tracking == "tracked" and not bool(t.is_active): continue
+        if tracking == "not_tracked" and bool(t.is_active): continue
         rows.append(row)
+    count_changes = {}
+    for k in counts.keys():
+        if k == "not_updated":
+            count_changes[k] = None
+            continue
+        prev = prev_counts.get(k)
+        cur = counts.get(k, 0)
+        if prev is None:
+            count_changes[k] = None
+        elif prev == 0:
+            count_changes[k] = 100.0 if cur > 0 else 0.0
+        else:
+            count_changes[k] = round(((cur - prev) / prev) * 100, 1)
+    settings = get_settings()
+    serper_api_key = (getattr(settings, "serper_api_key", "") or "").strip()
+    serper_balance = None
+    if serper_api_key:
+        try:
+            acct = httpx.get("https://google.serper.dev/account", headers={"X-API-KEY": serper_api_key}, timeout=8.0)
+            if acct.status_code < 400:
+                serper_balance = (acct.json() or {}).get("balance")
+        except Exception:
+            pass
     return render(request, "seo_reports/rankings.html", {
         "page_title": f"{project.name} - Ranking Tracking",
         "project": project,
@@ -1619,8 +2212,12 @@ def seo_report_project_rankings(
         "all_rows": all_rows,
         "status": status,
         "q": q,
+        "tracking": tracking,
         "counts": counts,
+        "count_changes": count_changes,
         "today": today.isoformat(),
+        "serper_configured": bool(serper_api_key),
+        "serper_balance": serper_balance,
     })
 
 
@@ -1636,39 +2233,124 @@ async def seo_report_project_rankings_import(
     form = await request.form()
     csv_text = (form.get("csv_text") or "").strip()
     upload = form.get("csv_file")
+    rows_data = []
     if upload and hasattr(upload, "read"):
         try:
             raw = await upload.read()
-            if raw: csv_text = raw.decode("utf-8-sig", errors="ignore")
+            fname = (getattr(upload, "filename", "") or "").lower()
+            if raw:
+                if fname.endswith(".xlsx") or fname.endswith(".xlsm"):
+                    try:
+                        import openpyxl
+                        wb = openpyxl.load_workbook(io.BytesIO(raw), read_only=True, data_only=True)
+                        ws = wb.active
+                        vals = list(ws.iter_rows(values_only=True))
+                        wb.close()
+                        if vals:
+                            headers = [str(h or "").strip() for h in vals[0]]
+                            for row in vals[1:]:
+                                rows_data.append({headers[i]: ("" if row[i] is None else str(row[i]).strip()) for i in range(min(len(headers), len(row)))})
+                    except Exception:
+                        rows_data = []
+                if not rows_data:
+                    csv_text = raw.decode("utf-8-sig", errors="ignore")
         except Exception:
             pass
-    if not csv_text:
-        flash_error(request, "Provide CSV text or upload a CSV file.")
-        return RedirectResponse(f"/seo-reports/projects/{project.id}/rankings", status_code=303)
-    import csv as _csv, io as _io
-    reader = _csv.DictReader(_io.StringIO(csv_text))
-    if not reader.fieldnames:
-        flash_error(request, "CSV header missing. Required columns: url, keyword.")
-        return RedirectResponse(f"/seo-reports/projects/{project.id}/rankings", status_code=303)
-    field_map = {(f or "").strip().lower(): f for f in reader.fieldnames}
-    url_key = field_map.get("url")
-    kw_key = field_map.get("keyword") or field_map.get("primary_keyword") or field_map.get("primary keyword")
+    if not rows_data:
+        if not csv_text:
+            flash_error(request, "Provide CSV text or upload a CSV/XLSX file.")
+            return RedirectResponse(f"/seo-reports/projects/{project.id}/rankings", status_code=303)
+        import csv as _csv, io as _io
+        sample = csv_text[:4096]
+        try:
+            dialect = _csv.Sniffer().sniff(sample, delimiters=",\t;|")
+        except Exception:
+            dialect = _csv.excel
+        reader = _csv.DictReader(_io.StringIO(csv_text), dialect=dialect)
+        if not reader.fieldnames:
+            flash_error(request, "CSV header missing. Required columns: url, keyword.")
+            return RedirectResponse(f"/seo-reports/projects/{project.id}/rankings", status_code=303)
+        rows_data = [dict(r) for r in reader]
+        # if no data rows and headers themselves look like url,keyword data, treat as headerless single row
+        if not rows_data and reader.fieldnames:
+            fns = [str(f or "").strip() for f in reader.fieldnames]
+            if len(fns) >= 2 and ("http" in fns[0].lower() or "." in fns[0]) and not any(x in fns[0].lower() for x in ["url","website","page"]):
+                rows_data = [{"url": fns[0], "keyword": fns[1]}]
+
+    def _find_keys(keys):
+        fm = {(str(k) or "").strip().lower().lstrip("\ufeff"): k for k in keys}
+        u = fm.get("url") or fm.get("website") or fm.get("page") or fm.get("page url")
+        k = fm.get("keyword") or fm.get("primary_keyword") or fm.get("primary keyword") or fm.get("keywords") or fm.get("target keyword")
+        return u, k
+
+    url_key = kw_key = None
+    if rows_data:
+        url_key, kw_key = _find_keys(rows_data[0].keys())
+    # if headers not found, try to detect headerless 2-col data or title row
+    if (not url_key or not kw_key) and rows_data:
+        # try skipping first row if it looks like a title/report name
+        if len(rows_data) > 1:
+            url_key2, kw_key2 = _find_keys(rows_data[1].keys())
+            if url_key2 and kw_key2:
+                rows_data = rows_data[1:]
+                url_key, kw_key = url_key2, kw_key2
+    if (not url_key or not kw_key) and rows_data:
+        # headerless: if first row has 2 values and first looks like URL/domain
+        vals = [str(v or "").strip() for v in rows_data[0].values()]
+        vals = [v for v in vals if v != ""]
+        if len(vals) >= 2 and ("http" in vals[0].lower() or "." in vals[0]):
+            # original fieldnames might actually be first data row
+            orig = [str(k or "").strip() for k in (rows_data[0].keys())]
+            rebuilt = []
+            if len(orig) >= 2 and ("http" in orig[0].lower() or "." in orig[0]) and not any(x in orig[0].lower() for x in ["url","website","page","keyword"]):
+                rebuilt.append({"url": orig[0], "keyword": orig[1]})
+            for r in rows_data:
+                rv = list(r.values())
+                rebuilt.append({"url": str(rv[0] or "").strip(), "keyword": str(rv[1] or "").strip() if len(rv)>1 else ""})
+            rows_data = rebuilt
+            url_key, kw_key = "url", "keyword"
     if not url_key or not kw_key:
-        flash_error(request, "CSV must include url and keyword columns.")
-        return RedirectResponse(f"/seo-reports/projects/{project.id}/rankings", status_code=303)
+        # final fallback: parse raw lines as url,keyword
+        raw_text = csv_text or ""
+        if not raw_text and rows_data:
+            raw_text = "\n".join([",".join([str(v or '') for v in r.values()]) for r in rows_data])
+        lines = [ln.strip() for ln in raw_text.splitlines() if ln.strip()]
+        parsed = []
+        import csv as _csv2, io as _io2
+        for ln in lines:
+            try:
+                parts = next(_csv2.reader(_io2.StringIO(ln)))
+            except Exception:
+                parts = [p.strip() for p in ln.split(",", 1)]
+            parts = [p.strip().lstrip("\ufeff") for p in parts if p is not None]
+            if len(parts) < 2:
+                continue
+            a, b = parts[0], parts[1]
+            if a.lower() in {"url","website","page","page url"} and b.lower() in {"keyword","primary_keyword","primary keyword","keywords","target keyword"}:
+                continue
+            if "http" in a.lower() or "." in a:
+                parsed.append({"url": a, "keyword": b})
+        if parsed:
+            rows_data = parsed
+            url_key, kw_key = "url", "keyword"
+        else:
+            found = list(rows_data[0].keys()) if rows_data else []
+            flash_error(request, f"CSV must include url and keyword columns. Found headers: {', '.join([str(f) for f in found])}. Use format: url,keyword")
+            return RedirectResponse(f"/seo-reports/projects/{project.id}/rankings", status_code=303)
     added = updated = skipped = 0
     seen_urls = set((r[0] for r in db.execute(select(SeoReportRankingTarget.url).where(SeoReportRankingTarget.project_id==project.id)).all()))
-    seen_kws = set((r[0] for r in db.execute(select(SeoReportRankingTarget.keyword).where(SeoReportRankingTarget.project_id==project.id)).all()))
-    for r in reader:
+    seen_kws = set(((r[0] or "").strip().lower() for r in db.execute(select(SeoReportRankingTarget.keyword).where(SeoReportRankingTarget.project_id==project.id)).all()))
+    for r in rows_data:
         url = (r.get(url_key) or "").strip(); kw = (r.get(kw_key) or "").strip()
         if not url or not kw: skipped += 1; continue
         try: url = normalize_url(url)
         except Exception: skipped += 1; continue
-        if url in seen_urls or kw in seen_kws:
+        kw_key_norm = kw.strip().lower()
+        if url in seen_urls or kw_key_norm in seen_kws:
             skipped += 1
             continue
         db.add(SeoReportRankingTarget(project_id=project.id, url=url, keyword=kw[:500], is_active=True))
-        seen_urls.add(url); seen_kws.add(kw); added += 1
+        seen_urls.add(url); seen_kws.add(kw_key_norm); added += 1
     db.commit()
     flash_success(request, f"Import complete: {added} added, {skipped} skipped (duplicates/invalid).")
     return RedirectResponse(f"/seo-reports/projects/{project.id}/rankings", status_code=303)
@@ -1686,7 +2368,8 @@ def seo_report_project_rankings_add(request: Request, project_id: int, db: Sessi
     except Exception as e:
         flash_error(request, f"Invalid URL: {e}")
         return RedirectResponse(f"/seo-reports/projects/{project.id}/rankings", status_code=303)
-    dup_combo = db.execute(select(SeoReportRankingTarget).where(SeoReportRankingTarget.project_id==project.id, SeoReportRankingTarget.url==url, SeoReportRankingTarget.keyword==keyword)).scalars().first()
+    kw_norm = keyword.strip().lower()
+    dup_combo = db.execute(select(SeoReportRankingTarget).where(SeoReportRankingTarget.project_id==project.id, SeoReportRankingTarget.url==url, func.lower(SeoReportRankingTarget.keyword)==kw_norm)).scalars().first()
     if dup_combo:
         flash_error(request, "Duplicate: this URL + keyword already exists for this project.")
         return RedirectResponse(f"/seo-reports/projects/{project.id}/rankings", status_code=303)
@@ -1694,7 +2377,7 @@ def seo_report_project_rankings_add(request: Request, project_id: int, db: Sessi
     if dup_url:
         flash_error(request, "This URL is already added for this project.")
         return RedirectResponse(f"/seo-reports/projects/{project.id}/rankings", status_code=303)
-    dup_kw = db.execute(select(SeoReportRankingTarget).where(SeoReportRankingTarget.project_id==project.id, SeoReportRankingTarget.keyword==keyword)).scalars().first()
+    dup_kw = db.execute(select(SeoReportRankingTarget).where(SeoReportRankingTarget.project_id==project.id, func.lower(SeoReportRankingTarget.keyword)==kw_norm)).scalars().first()
     if dup_kw:
         flash_error(request, "This keyword is already added for this project.")
         return RedirectResponse(f"/seo-reports/projects/{project.id}/rankings", status_code=303)
@@ -1716,7 +2399,8 @@ def seo_report_project_rankings_edit(request: Request, project_id: int, target_i
     try: url = normalize_url(url)
     except Exception as e:
         flash_error(request, f"Invalid URL: {e}"); return RedirectResponse(f"/seo-reports/projects/{project.id}/rankings", status_code=303)
-    dup_combo = db.execute(select(SeoReportRankingTarget).where(SeoReportRankingTarget.project_id==project.id, SeoReportRankingTarget.url==url, SeoReportRankingTarget.keyword==keyword, SeoReportRankingTarget.id != t.id)).scalars().first()
+    kw_norm = keyword.strip().lower()
+    dup_combo = db.execute(select(SeoReportRankingTarget).where(SeoReportRankingTarget.project_id==project.id, SeoReportRankingTarget.url==url, func.lower(SeoReportRankingTarget.keyword)==kw_norm, SeoReportRankingTarget.id != t.id)).scalars().first()
     if dup_combo:
         flash_error(request, "Duplicate: this URL + keyword already exists for this project.")
         return RedirectResponse(f"/seo-reports/projects/{project.id}/rankings", status_code=303)
@@ -1724,7 +2408,7 @@ def seo_report_project_rankings_edit(request: Request, project_id: int, target_i
     if dup_url:
         flash_error(request, "This URL is already added for this project.")
         return RedirectResponse(f"/seo-reports/projects/{project.id}/rankings", status_code=303)
-    dup_kw = db.execute(select(SeoReportRankingTarget).where(SeoReportRankingTarget.project_id==project.id, SeoReportRankingTarget.keyword==keyword, SeoReportRankingTarget.id != t.id)).scalars().first()
+    dup_kw = db.execute(select(SeoReportRankingTarget).where(SeoReportRankingTarget.project_id==project.id, func.lower(SeoReportRankingTarget.keyword)==kw_norm, SeoReportRankingTarget.id != t.id)).scalars().first()
     if dup_kw:
         flash_error(request, "This keyword is already added for this project.")
         return RedirectResponse(f"/seo-reports/projects/{project.id}/rankings", status_code=303)
@@ -1741,6 +2425,324 @@ def seo_report_project_rankings_delete(request: Request, project_id: int, target
         flash_error(request, "Target not found."); return RedirectResponse(f"/seo-reports/projects/{project.id}/rankings", status_code=303)
     db.delete(t); db.commit(); flash_success(request, "Ranking target deleted.")
     return RedirectResponse(f"/seo-reports/projects/{project.id}/rankings", status_code=303)
+
+
+@router.post("/seo-reports/projects/{project_id}/rankings/{target_id}/toggle-tracking")
+def seo_report_project_rankings_toggle_tracking(request: Request, project_id: int, target_id: int, db: Session = Depends(get_db), _admin: User = Depends(admin_user)):
+    project, resp = _project_or_redirect(project_id, db, request)
+    if resp: return resp
+    t = db.get(SeoReportRankingTarget, target_id)
+    if not t or t.project_id != project.id:
+        flash_error(request, "Target not found.")
+        return RedirectResponse(f"/seo-reports/projects/{project.id}/rankings", status_code=303)
+    t.is_active = not bool(t.is_active)
+    db.commit()
+    flash_success(request, f"Tracking {'enabled' if t.is_active else 'disabled'} for this keyword.")
+    return RedirectResponse(request.headers.get("referer") or f"/seo-reports/projects/{project.id}/rankings", status_code=303)
+
+
+# --- Location suggestions (Google-first, Serper, bundled fallback) ---
+_SERPER_LOCATION_FALLBACK = [
+    "Chennai, Tamil Nadu, India","Coimbatore, Tamil Nadu, India","Madurai, Tamil Nadu, India","Tiruchirappalli, Tamil Nadu, India","Salem, Tamil Nadu, India","Tirunelveli, Tamil Nadu, India","Erode, Tamil Nadu, India","Vellore, Tamil Nadu, India","Thoothukudi, Tamil Nadu, India","Thanjavur, Tamil Nadu, India",
+    "Bengaluru, Karnataka, India","Mysuru, Karnataka, India","Mangaluru, Karnataka, India","Hubballi, Karnataka, India",
+    "Hyderabad, Telangana, India","Warangal, Telangana, India",
+    "Mumbai, Maharashtra, India","Pune, Maharashtra, India","Nagpur, Maharashtra, India","Nashik, Maharashtra, India",
+    "Delhi, India","New Delhi, Delhi, India","Gurugram, Haryana, India","Noida, Uttar Pradesh, India","Ghaziabad, Uttar Pradesh, India","Lucknow, Uttar Pradesh, India","Kanpur, Uttar Pradesh, India","Agra, Uttar Pradesh, India","Varanasi, Uttar Pradesh, India",
+    "Kolkata, West Bengal, India","Ahmedabad, Gujarat, India","Surat, Gujarat, India","Jaipur, Rajasthan, India","Kochi, Kerala, India","Thiruvananthapuram, Kerala, India","Bhopal, Madhya Pradesh, India","Indore, Madhya Pradesh, India","Patna, Bihar, India","Chandigarh, India","Bhubaneswar, Odisha, India","Visakhapatnam, Andhra Pradesh, India","Vijayawada, Andhra Pradesh, India",
+    "Tamil Nadu, India","Karnataka, India","Kerala, India","Maharashtra, India","Delhi, India","Gujarat, India","Telangana, India","West Bengal, India","Rajasthan, India","Uttar Pradesh, India","Andhra Pradesh, India",
+    "India","United States","United Kingdom","Australia","Canada","Singapore","United Arab Emirates",
+    "Sydney, New South Wales, Australia","Melbourne, Victoria, Australia","Brisbane, Queensland, Australia","Perth, Western Australia, Australia","Adelaide, South Australia, Australia",
+    "London, England, United Kingdom","Manchester, England, United Kingdom","Birmingham, England, United Kingdom",
+    "New York, New York, United States","Los Angeles, California, United States","Chicago, Illinois, United States","Houston, Texas, United States","San Francisco, California, United States",
+    "Dubai, Dubai, United Arab Emirates","Abu Dhabi, Abu Dhabi, United Arab Emirates","Singapore",
+]
+
+def _location_suggestions(q: str, *, google_api_key: str = "", serper_api_key: str = "") -> list[dict]:
+    q = (q or "").strip()
+    if len(q) < 2:
+        return []
+    # 1) Google Places Autocomplete (if key configured)
+    if google_api_key:
+        try:
+            r = httpx.get(
+                "https://maps.googleapis.com/maps/api/place/autocomplete/json",
+                params={"input": q, "key": google_api_key, "types": "(regions)"},
+                timeout=8.0,
+            )
+            if r.status_code < 400:
+                data = r.json() or {}
+                preds = data.get("predictions") or []
+                out = []
+                for p in preds:
+                    name = str((p or {}).get("description") or "").strip()
+                    if name:
+                        out.append({"name": name})
+                if out:
+                    return out[:10]
+        except Exception:
+            pass
+    # 2) Serper locations (if available)
+    if serper_api_key:
+        for url, params in [
+            ("https://google.serper.dev/locations", {"q": q}),
+        ]:
+            try:
+                r = httpx.get(url, params=params, headers={"X-API-KEY": serper_api_key}, timeout=8.0)
+                if r.status_code >= 400:
+                    continue
+                data = r.json()
+                items = data if isinstance(data, list) else data.get("locations") or data.get("results") or []
+                out = []
+                for it in items:
+                    if isinstance(it, str):
+                        name = it
+                    elif isinstance(it, dict):
+                        name = it.get("name") or it.get("location") or it.get("canonicalName") or ""
+                    else:
+                        name = ""
+                    name = str(name).strip()
+                    if name:
+                        out.append({"name": name})
+                if out:
+                    seen=set(); dedup=[]
+                    for o in out:
+                        k=o["name"].lower()
+                        if k in seen: continue
+                        seen.add(k); dedup.append(o)
+                    return dedup[:10]
+            except Exception:
+                continue
+    # 3) Bundled fallback
+    ql = q.lower()
+    matches = [loc for loc in _SERPER_LOCATION_FALLBACK if ql in loc.lower()]
+    matches.sort(key=lambda s: (0 if s.lower().startswith(ql) else 1, s.lower()))
+    return [{"name": m} for m in matches[:10]]
+
+
+@router.get("/seo-reports/serper/locations")
+def seo_reports_serper_locations(q: str = "", _admin: User = Depends(admin_user)):
+    settings = get_settings()
+    google_api_key = (getattr(settings, "google_maps_api_key", "") or "").strip()
+    serper_api_key = (getattr(settings, "serper_api_key", "") or "").strip()
+    return {"locations": _location_suggestions(q, google_api_key=google_api_key, serper_api_key=serper_api_key)}
+
+
+_SERPER_JOBS: dict[str, dict] = {}
+_SERPER_JOBS_LOCK = threading.Lock()
+
+
+def _serper_job_snapshot(job_id: str) -> dict | None:
+    with _SERPER_JOBS_LOCK:
+        job = _SERPER_JOBS.get(job_id)
+        return dict(job) if job else None
+
+
+def _serper_job_update(job_id: str, **fields):
+    with _SERPER_JOBS_LOCK:
+        job = _SERPER_JOBS.get(job_id)
+        if job:
+            job.update(fields)
+
+
+def _run_serper_job(job_id: str, project_id: int, target_ids: list[int], checked_date: date, location: str, gl: str, hl: str, max_pages: int):
+    db = SessionLocal()
+    try:
+        settings = get_settings()
+        api_key = (getattr(settings, "serper_api_key", "") or "").strip()
+        if not api_key:
+            _serper_job_update(job_id, status="error", message="SERPER_API_KEY not configured.", finished=True)
+            return
+        targets = list(db.execute(
+            select(SeoReportRankingTarget).where(
+                SeoReportRankingTarget.id.in_(target_ids),
+                SeoReportRankingTarget.project_id == project_id,
+            )
+        ).scalars().all())
+        total = len(targets)
+        _serper_job_update(job_id, total=total, status="running")
+        updated = not_found = errors = credits_used = 0
+        with httpx.Client(timeout=60.0) as client:
+            for idx, t in enumerate(targets, start=1):
+                snap = _serper_job_snapshot(job_id)
+                if snap and snap.get("cancel_requested"):
+                    _serper_job_update(job_id, status="cancelled", message="Cancelled by user.", finished=True, updated=updated, not_found=not_found, errors=errors, credits_used=credits_used, processed=idx-1)
+                    db.commit()
+                    return
+                _serper_job_update(job_id, current=idx, current_keyword=t.keyword)
+                try:
+                    found_abs = found_page = found_pos = None
+                    alt_found = None  # (url, page, pos_on_page, abs)
+                    resp = None
+                    for page in range(1, max_pages + 1):
+                        snap = _serper_job_snapshot(job_id)
+                        if snap and snap.get("cancel_requested"):
+                            _serper_job_update(job_id, status="cancelled", message="Cancelled by user.", finished=True, updated=updated, not_found=not_found, errors=errors, credits_used=credits_used, processed=idx-1)
+                            db.commit()
+                            return
+                        payload = {"q": t.keyword, "page": page, "num": 10, "hl": hl}
+                        if gl: payload["gl"] = gl
+                        if location: payload["location"] = location
+                        resp = client.post(
+                            "https://google.serper.dev/search",
+                            headers={"X-API-KEY": api_key, "Content-Type": "application/json"},
+                            json=payload,
+                        )
+                        if resp.status_code >= 400:
+                            errors += 1
+                            found_abs = found_page = found_pos = None
+                            break
+                        data = resp.json() if resp.content else {}
+                        credits_used += int(data.get("credits") or 1)
+                        organic = data.get("organic") or []
+                        if not organic:
+                            break
+                        target_norm = _norm_serp_url(t.url)
+                        target_host = target_norm.split("/")[0] if target_norm else ""
+                        for item in organic:
+                            raw_link = str(item.get("link") or "")
+                            link = _norm_serp_url(raw_link)
+                            pos = item.get("position")
+                            if not link or pos is None:
+                                continue
+                            try:
+                                pos_i = int(pos)
+                            except Exception:
+                                continue
+                            abs_pos = (page - 1) * 10 + pos_i
+                            # Exact target URL match - stop
+                            if link == target_norm or link.startswith(target_norm) or target_norm.startswith(link):
+                                found_page = page
+                                found_pos = pos_i
+                                found_abs = abs_pos
+                                break
+                            # Same domain, different URL - record first alternate, keep searching for exact
+                            link_host = link.split("/")[0] if link else ""
+                            if target_host and link_host == target_host and alt_found is None:
+                                alt_found = (raw_link, page, pos_i, abs_pos)
+                        if found_abs is not None:
+                            break
+                    if resp is not None and resp.status_code >= 400:
+                        db.commit()
+                        _serper_job_update(job_id, updated=updated, not_found=not_found, errors=errors, credits_used=credits_used, processed=idx)
+                        continue
+                    if found_abs is None:
+                        pos_val, serp_page, status = 0, 0, "not_ranking"
+                        not_found += 1
+                        note = None
+                        if alt_found:
+                            alt_url, alt_page, alt_pos, _alt_abs = alt_found
+                            note = f"Different URL ranked: {alt_url} (page {alt_page}, pos {alt_pos})"
+                    else:
+                        pos_val, serp_page, status = found_abs, found_page, "ranking"
+                        note = None
+                    existing = db.execute(
+                        select(SeoReportRankingUpdate).where(
+                            SeoReportRankingUpdate.target_id == t.id,
+                            SeoReportRankingUpdate.checked_date == checked_date,
+                        )
+                    ).scalar_one_or_none()
+                    if existing:
+                        existing.position = pos_val
+                        existing.serp_page = serp_page
+                        existing.status = status
+                        existing.note = note
+                    else:
+                        db.add(SeoReportRankingUpdate(
+                            target_id=t.id, checked_date=checked_date,
+                            position=pos_val, serp_page=serp_page, status=status, note=note,
+                        ))
+                    updated += 1
+                    db.commit()  # save partial results per target
+                except Exception:
+                    db.rollback()
+                    errors += 1
+                _serper_job_update(job_id, updated=updated, not_found=not_found, errors=errors, credits_used=credits_used, processed=idx)
+            # final balance
+            balance = None
+            try:
+                acct = client.get("https://google.serper.dev/account", headers={"X-API-KEY": api_key})
+                if acct.status_code < 400:
+                    balance = (acct.json() or {}).get("balance")
+            except Exception:
+                pass
+            _serper_job_update(job_id, status="done", finished=True, balance=balance, updated=updated, not_found=not_found, errors=errors, credits_used=credits_used, processed=total,
+                               message=f"SERP check complete: {updated} updated, {not_found} not in top {max_pages * 10}, {credits_used} credits used" + (f", {balance} credits remaining" if balance is not None else "") + (f", {errors} errors" if errors else "") + f" ({checked_date.isoformat()}).")
+    except Exception as e:
+        try: db.rollback()
+        except Exception: pass
+        _serper_job_update(job_id, status="error", finished=True, message=str(e))
+    finally:
+        db.close()
+
+
+@router.post("/seo-reports/projects/{project_id}/rankings/check-serper")
+async def seo_report_project_rankings_check_serper(request: Request, project_id: int, db: Session = Depends(get_db), _admin: User = Depends(admin_user)):
+    project, resp = _project_or_redirect(project_id, db, request)
+    if resp: return resp
+    settings = get_settings()
+    api_key = (getattr(settings, "serper_api_key", "") or "").strip()
+    if not api_key:
+        return JSONResponse({"ok": False, "error": "Serper API key is not configured. Set SERPER_API_KEY in environment/config."}, status_code=400)
+
+    form = await request.form()
+    raw_ids = form.getlist("target_ids")
+    target_ids: list[int] = []
+    for v in raw_ids:
+        try: target_ids.append(int(v))
+        except Exception: pass
+    target_ids = list(dict.fromkeys(target_ids))
+    if not target_ids:
+        return JSONResponse({"ok": False, "error": "Select at least one keyword to check."}, status_code=400)
+
+    checked_date_raw = (form.get("checked_date") or "").strip()
+    try:
+        checked_date = date.fromisoformat(checked_date_raw) if checked_date_raw else date.today()
+    except Exception:
+        checked_date = date.today()
+    if checked_date > date.today():
+        return JSONResponse({"ok": False, "error": "Future date is not allowed."}, status_code=400)
+
+    location = (form.get("location") or "").strip()
+    gl = (form.get("gl") or "").strip().lower()
+    hl = (form.get("hl") or "en").strip().lower() or "en"
+    try:
+        max_pages = max(1, min(15, int(form.get("max_pages") or 10)))
+    except Exception:
+        max_pages = 10
+
+    # validate targets belong to project
+    valid_ids = [tid for (tid,) in db.execute(select(SeoReportRankingTarget.id).where(SeoReportRankingTarget.project_id == project.id, SeoReportRankingTarget.id.in_(target_ids))).all()]
+    if not valid_ids:
+        return JSONResponse({"ok": False, "error": "No valid targets selected for this project."}, status_code=400)
+
+    job_id = uuid.uuid4().hex
+    with _SERPER_JOBS_LOCK:
+        _SERPER_JOBS[job_id] = {
+            "job_id": job_id, "project_id": project.id, "status": "queued", "finished": False,
+            "cancel_requested": False, "total": len(valid_ids), "processed": 0,
+            "updated": 0, "not_found": 0, "errors": 0, "credits_used": 0,
+            "balance": None, "message": "Starting...", "current_keyword": "",
+        }
+    thread = threading.Thread(target=_run_serper_job, args=(job_id, project.id, valid_ids, checked_date, location, gl, hl, max_pages), daemon=True)
+    thread.start()
+    return JSONResponse({"ok": True, "job_id": job_id, "total": len(valid_ids)})
+
+
+@router.get("/seo-reports/serper-jobs/{job_id}")
+def seo_reports_serper_job_status(job_id: str, _admin: User = Depends(admin_user)):
+    job = _serper_job_snapshot(job_id)
+    if not job:
+        return JSONResponse({"ok": False, "error": "Job not found."}, status_code=404)
+    return JSONResponse({"ok": True, **job})
+
+
+@router.post("/seo-reports/serper-jobs/{job_id}/cancel")
+def seo_reports_serper_job_cancel(job_id: str, _admin: User = Depends(admin_user)):
+    job = _serper_job_snapshot(job_id)
+    if not job:
+        return JSONResponse({"ok": False, "error": "Job not found."}, status_code=404)
+    _serper_job_update(job_id, cancel_requested=True, message="Cancel requested...")
+    return JSONResponse({"ok": True})
 
 
 @router.get("/seo-reports/projects/{project_id}/rankings/updates/by-date")
@@ -1782,9 +2784,12 @@ async def seo_report_project_rankings_updates_bulk(request: Request, project_id:
         except Exception: pos = 0
         try: sp = int(page_raw)
         except Exception: sp = 0
-        # validate 0-10
-        if pos < 0 or pos > 10 or sp < 0 or sp > 10:
-            flash_error(request, "Position and SERP Page must be between 0 and 10.")
+        # validate: Position 0-30, SERP Page 0-10
+        if pos < 0 or pos > 30:
+            flash_error(request, "Position must be between 0 and 30.")
+            return RedirectResponse(f"/seo-reports/projects/{project.id}/rankings", status_code=303)
+        if sp < 0 or sp > 10:
+            flash_error(request, "SERP Page must be between 0 and 10.")
             return RedirectResponse(f"/seo-reports/projects/{project.id}/rankings", status_code=303)
         st = "not_ranking" if pos == 0 else "ranked"
         existing = db.execute(select(SeoReportRankingUpdate).where(SeoReportRankingUpdate.target_id==t.id, SeoReportRankingUpdate.checked_date==checked_date)).scalar_one_or_none()
@@ -1797,11 +2802,8 @@ async def seo_report_project_rankings_updates_bulk(request: Request, project_id:
     return RedirectResponse(f"/seo-reports/projects/{project.id}/rankings", status_code=303)
 
 
-@router.get("/seo-reports/projects/{project_id}/rankings/history")
-def seo_report_project_rankings_history_all(request: Request, project_id: int, db: Session = Depends(get_db), _admin: User = Depends(admin_user)):
-    project, resp = _project_or_redirect(project_id, db, request)
-    if resp: return resp
-    targets = list(db.execute(select(SeoReportRankingTarget).where(SeoReportRankingTarget.project_id==project.id).order_by(SeoReportRankingTarget.created_at.desc())).scalars().all())
+def _ranking_history_pivot(project, db):
+    targets = list(db.execute(select(SeoReportRankingTarget).where(SeoReportRankingTarget.project_id==project.id).order_by(SeoReportRankingTarget.created_at.asc(), SeoReportRankingTarget.id.asc())).scalars().all())
     updates = list(db.execute(
         select(SeoReportRankingUpdate).where(SeoReportRankingUpdate.target_id.in_([t.id for t in targets] or [-1]))
         .order_by(SeoReportRankingUpdate.checked_date.desc(), SeoReportRankingUpdate.id.desc())
@@ -1817,12 +2819,49 @@ def seo_report_project_rankings_history_all(request: Request, project_id: int, d
             u = by_target.get(t.id, {}).get(d)
             cells.append({"date": d, "serp_page": u.serp_page if u else None, "position": u.position if u else None, "status": u.status if u else None})
         rows.append({"target": t, "cells": cells})
+    return targets, dates, rows
+
+
+@router.get("/seo-reports/projects/{project_id}/rankings/history")
+def seo_report_project_rankings_history_all(request: Request, project_id: int, db: Session = Depends(get_db), _admin: User = Depends(admin_user)):
+    project, resp = _project_or_redirect(project_id, db, request)
+    if resp: return resp
+    _, dates, rows = _ranking_history_pivot(project, db)
     return render(request, "seo_reports/rankings_history.html", {
         "page_title": f"{project.name} - Ranking History",
         "project": project,
         "dates": dates,
         "rows": rows,
     })
+
+
+@router.get("/seo-reports/projects/{project_id}/rankings/history/export")
+def seo_report_project_rankings_history_export(request: Request, project_id: int, fmt: str = "csv", db: Session = Depends(get_db), _admin: User = Depends(admin_user)):
+    project, resp = _project_or_redirect(project_id, db, request)
+    if resp: return resp
+    _, dates, rows = _ranking_history_pivot(project, db)
+    out = io.StringIO()
+    import csv as _csv
+    w = _csv.writer(out)
+    header = ["URL","Primary Keyword"]
+    for d in dates:
+        ds = d.strftime("%d/%m/%Y")
+        header += [f"{ds} Page", f"{ds} Position"]
+    w.writerow(header)
+    for r in rows:
+        t = r["target"]
+        row = [t.url, t.keyword]
+        for c in r["cells"]:
+            sp = c["serp_page"]
+            pos = c["position"]
+            if pos is not None and pos != 0 and sp is not None and sp != 0:
+                pos_on_page = pos - ((sp - 1) * 10)
+            else:
+                pos_on_page = ""
+            row += [sp if sp is not None and sp != 0 else "", pos_on_page]
+        w.writerow(row)
+    filename = safe_filename(f"{project.name}-ranking-history")
+    return StreamingResponse(io.BytesIO(("\ufeff" + out.getvalue()).encode("utf-8")), media_type="text/csv; charset=utf-8", headers={"Content-Disposition": f'attachment; filename="{filename}.csv"'})
 
 
 @router.get("/seo-reports/projects/{project_id}/rankings/{target_id}/history")
@@ -1837,9 +2876,24 @@ def seo_report_project_rankings_history(request: Request, project_id: int, targe
     for i, u in enumerate(updates):
         prev = updates[i+1] if i+1 < len(updates) else None
         diff = None
-        if prev and u.position is not None and prev.position is not None:
-            diff = prev.position - u.position
-        out.append({"date": u.checked_date.isoformat(), "position": u.position, "serp_page": u.serp_page, "diff": diff, "prev": prev.position if prev else None})
+        pos = u.position
+        sp = u.serp_page
+        pos_on_page = (pos - ((sp - 1) * 10)) if (pos is not None and pos != 0 and sp is not None and sp != 0) else None
+        prev_pos = prev.position if prev else None
+        prev_sp = prev.serp_page if prev else None
+        prev_pos_on_page = (prev_pos - ((prev_sp - 1) * 10)) if (prev_pos is not None and prev_pos != 0 and prev_sp is not None and prev_sp != 0) else None
+        if pos_on_page is not None and prev_pos_on_page is not None and sp == prev_sp:
+            diff = prev_pos_on_page - pos_on_page  # positive = improved on same page
+        elif pos is not None and prev_pos is not None:
+            diff = prev_pos - pos
+        out.append({
+            "date": u.checked_date.isoformat(),
+            "position": pos_on_page,
+            "absolute_position": pos,
+            "serp_page": sp,
+            "diff": diff,
+            "prev": prev_pos_on_page if prev_pos_on_page is not None else prev_pos,
+        })
     return JSONResponse({"ok": True, "target": {"url": t.url, "keyword": t.keyword}, "updates": out})
 
 
@@ -1847,16 +2901,137 @@ def seo_report_project_rankings_history(request: Request, project_id: int, targe
 def seo_report_project_rankings_export(request: Request, project_id: int, fmt: str = "csv", db: Session = Depends(get_db), _admin: User = Depends(admin_user)):
     project, resp = _project_or_redirect(project_id, db, request)
     if resp: return resp
-    targets = list(db.execute(select(SeoReportRankingTarget).where(SeoReportRankingTarget.project_id==project.id).order_by(SeoReportRankingTarget.created_at.desc())).scalars().all())
+    targets = list(db.execute(select(SeoReportRankingTarget).where(SeoReportRankingTarget.project_id==project.id).order_by(SeoReportRankingTarget.created_at.asc(), SeoReportRankingTarget.id.asc())).scalars().all())
     latest_by_target = {}
     if targets:
         ids = [t.id for t in targets]
         updates = list(db.execute(select(SeoReportRankingUpdate).where(SeoReportRankingUpdate.target_id.in_(ids)).order_by(SeoReportRankingUpdate.checked_date.desc(), SeoReportRankingUpdate.id.desc())).scalars().all())
         for u in updates:
             if u.target_id not in latest_by_target: latest_by_target[u.target_id] = u
-    report = ReportData(report_type="seo-ranking-tracking", title=f"{project.name} - Ranking Tracking", generated_at=datetime.now(timezone.utc), filename=f"{project.name}-ranking-tracking", summary=[("Project", project.name), ("Total targets", str(len(targets)))], headers=["URL","Keyword","Last SERP Update","Position","SERP Page","Note"], notes=["SEO Report module ranking tracking export."])
+    # Plain CSV format
+    out = io.StringIO()
+    import csv as _csv
+    w = _csv.writer(out)
+    w.writerow(["URL","Keyword","Last SERP","Page","Position","Change"])
     for t in targets:
         lu = latest_by_target.get(t.id)
-        report.rows.append([t.url, t.keyword, lu.checked_date.isoformat() if lu else "", lu.position if lu and lu.position is not None else "", lu.serp_page if lu and lu.serp_page is not None else "", lu.note if lu and lu.note else ""])
-    filename = safe_filename(report.filename)
-    return StreamingResponse(io.BytesIO(csv_bytes(report)), media_type="text/csv; charset=utf-8", headers={"Content-Disposition": f'attachment; filename="{filename}.csv"'})
+        change = ""
+        # compute change vs previous
+        prev = db.execute(select(SeoReportRankingUpdate).where(SeoReportRankingUpdate.target_id==t.id).order_by(SeoReportRankingUpdate.checked_date.desc(), SeoReportRankingUpdate.id.desc()).offset(1).limit(1)).scalars().first()
+        if lu and prev and lu.position is not None and prev.position is not None:
+            diff = prev.position - lu.position
+            if diff > 0: change = f"+{diff}"
+            elif diff < 0: change = str(diff)
+            else: change = "0"
+        w.writerow([t.url, t.keyword, lu.checked_date.isoformat() if lu else "", lu.serp_page if lu and lu.serp_page is not None else "", lu.position if lu and lu.position is not None else "", change])
+    filename = safe_filename(f"{project.name}-ranking-tracking")
+    return StreamingResponse(io.BytesIO(("\ufeff" + out.getvalue()).encode("utf-8")), media_type="text/csv; charset=utf-8", headers={"Content-Disposition": f'attachment; filename="{filename}.csv"'})
+
+
+# ------------------------- Project Not Ranking -------------------------
+
+@router.get("/seo-reports/projects/{project_id}/not-ranking")
+def seo_report_project_not_ranking(request: Request, project_id: int, q: str = "", db: Session = Depends(get_db), _admin: User = Depends(admin_user)):
+    project, resp = _project_or_redirect(project_id, db, request)
+    if resp: return resp
+    targets = list(db.execute(select(SeoReportRankingTarget).where(SeoReportRankingTarget.project_id==project.id).order_by(SeoReportRankingTarget.created_at.asc(), SeoReportRankingTarget.id.asc())).scalars().all())
+    latest_by_target = {}
+    if targets:
+        ids = [t.id for t in targets]
+        updates = list(db.execute(select(SeoReportRankingUpdate).where(SeoReportRankingUpdate.target_id.in_(ids)).order_by(SeoReportRankingUpdate.checked_date.desc(), SeoReportRankingUpdate.id.desc())).scalars().all())
+        for u in updates:
+            if u.target_id not in latest_by_target:
+                latest_by_target[u.target_id] = u
+    ql = (q or "").strip().lower()
+    rows = []
+    total = 0
+    counts = {"not_ranking": 0, "optimized": 0, "ranked": 0}
+    for t in targets:
+        lu = latest_by_target.get(t.id)
+        pos = lu.position if lu else None
+        not_ranking = (lu is None) or (pos is None) or (pos == 0)
+        if not not_ranking:
+            continue
+        total += 1
+        st = (lu.status if lu else "not_ranking") or "not_ranking"
+        if st in {"not_worked","not_optimized","not_updated"}: st = "not_ranking"
+        if st not in {"not_ranking", "optimized", "ranked"}: st = "not_ranking"
+        counts[st] = counts.get(st, 0) + 1
+        if ql and ql not in (t.url or "").lower() and ql not in (t.keyword or "").lower():
+            continue
+        rows.append({"target": t, "latest": lu, "status": st})
+    return render(request, "seo_reports/not_ranking.html", {
+        "page_title": f"{project.name} - Not Ranking",
+        "project": project,
+        "rows": rows,
+        "q": q,
+        "total_count": total,
+        "counts": counts,
+        "today": date.today().isoformat(),
+    })
+
+
+@router.get("/seo-reports/projects/{project_id}/not-ranking/export")
+def seo_report_project_not_ranking_export(request: Request, project_id: int, q: str = "", fmt: str = "csv", db: Session = Depends(get_db), _admin: User = Depends(admin_user)):
+    project, resp = _project_or_redirect(project_id, db, request)
+    if resp: return resp
+    targets = list(db.execute(select(SeoReportRankingTarget).where(SeoReportRankingTarget.project_id==project.id).order_by(SeoReportRankingTarget.created_at.asc(), SeoReportRankingTarget.id.asc())).scalars().all())
+    latest_by_target = {}
+    if targets:
+        ids = [t.id for t in targets]
+        updates = list(db.execute(select(SeoReportRankingUpdate).where(SeoReportRankingUpdate.target_id.in_(ids)).order_by(SeoReportRankingUpdate.checked_date.desc(), SeoReportRankingUpdate.id.desc())).scalars().all())
+        for u in updates:
+            if u.target_id not in latest_by_target: latest_by_target[u.target_id] = u
+    ql = (q or "").strip().lower()
+    out = io.StringIO(); import csv as _csv; w=_csv.writer(out)
+    w.writerow(["URL","Keyword","Last SERP","Status","Status Updated"])
+    for t in targets:
+        lu = latest_by_target.get(t.id)
+        pos = lu.position if lu else None
+        not_ranking = (lu is None) or (pos is None) or (pos == 0)
+        if not not_ranking: continue
+        st = (lu.status if lu else "not_ranking") or "not_ranking"
+        if st in {"not_worked","not_optimized","not_updated"}: st = "not_ranking"
+        if st not in {"not_ranking","optimized","ranked"}: st = "not_ranking"
+        if ql and ql not in (t.url or "").lower() and ql not in (t.keyword or "").lower(): continue
+        label = "Ranked" if st=="ranked" else ("Optimized" if st=="optimized" else "Not Ranking")
+        upd_dt = (lu.status_date or lu.checked_date) if lu else None
+        updated = upd_dt.strftime('%d/%m/%Y') if upd_dt else ""
+        w.writerow([t.url, t.keyword, lu.checked_date.isoformat() if lu else "", label, updated])
+    filename = safe_filename(f"{project.name}-not-ranking")
+    return StreamingResponse(io.BytesIO(("\ufeff"+out.getvalue()).encode("utf-8")), media_type="text/csv; charset=utf-8", headers={"Content-Disposition": f'attachment; filename="{filename}.csv"'})
+
+
+@router.post("/seo-reports/projects/{project_id}/not-ranking/{target_id}/status")
+async def seo_report_project_not_ranking_status(request: Request, project_id: int, target_id: int, db: Session = Depends(get_db), _admin: User = Depends(admin_user)):
+    project, resp = _project_or_redirect(project_id, db, request)
+    if resp: return JSONResponse({"ok": False, "error": "Project not found"}, status_code=404)
+    t = db.get(SeoReportRankingTarget, target_id)
+    if not t or t.project_id != project.id:
+        return JSONResponse({"ok": False, "error": "Target not found"}, status_code=404)
+    form = await request.form()
+    status = (form.get("status") or "").strip().lower()
+    if status in {"not_worked","not_optimized"}: status = "not_ranking"
+    if status not in {"not_ranking", "optimized", "ranked"}:
+        return JSONResponse({"ok": False, "error": "Invalid status"}, status_code=400)
+    status_date_raw = (form.get("status_updated") or "").strip()
+    try:
+        status_date = date.fromisoformat(status_date_raw) if status_date_raw else None
+    except Exception:
+        status_date = None
+    if status_date and status_date > date.today():
+        return JSONResponse({"ok": False, "error": "Future date not allowed"}, status_code=400)
+    lu = db.execute(select(SeoReportRankingUpdate).where(SeoReportRankingUpdate.target_id==t.id).order_by(SeoReportRankingUpdate.checked_date.desc(), SeoReportRankingUpdate.id.desc())).scalars().first()
+    if lu:
+        lu.status = status
+        if status_date is not None:
+            lu.status_date = status_date
+        db.flush()
+        updated_at = lu.status_date or lu.checked_date
+    else:
+        nr = SeoReportRankingUpdate(target_id=t.id, checked_date=date.today(), position=0, serp_page=0, status=status, note=None, status_date=status_date)
+        db.add(nr)
+        db.flush()
+        updated_at = nr.status_date or nr.checked_date
+    db.commit()
+    return JSONResponse({"ok": True, "status": status, "updated_at": updated_at.strftime('%d/%m/%Y') if updated_at else ""})

@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+from collections import defaultdict
 from datetime import datetime, timezone
 from typing import Any
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import RedirectResponse
-from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session, joinedload
 
 from ..coverage import trend_data
 from ..database import get_db
@@ -42,7 +43,11 @@ def index():
 
 
 def _submission_counts(db: Session, user: User, project_ids: list[int], dates) -> dict[str, int]:
-    stmt = select(Submission.status).where(Submission.deleted_at.is_(None))
+    stmt = (
+        select(Submission.status, func.count())
+        .where(Submission.deleted_at.is_(None))
+        .group_by(Submission.status)
+    )
     if user.role != "admin":
         stmt = stmt.where(Submission.user_id == user.id)
     stmt = stmt.where(Submission.project_id.in_(project_ids or [-1]))
@@ -52,15 +57,25 @@ def _submission_counts(db: Session, user: User, project_ids: list[int], dates) -
         stmt = stmt.where(Submission.created_at <= dates["end"])
     counts = {key: 0 for key in SUBMISSION_STATUS_LABELS}
     counts["total"] = 0
-    for status in db.execute(stmt).scalars().all():
+    for status, count in db.execute(stmt).all():
+        count = int(count or 0)
         if status in counts:
-            counts[status] += 1
-        counts["total"] += 1
+            counts[status] += count
+        counts["total"] += count
     return counts
 
 
 def _payout_totals(db: Session, user: User, project_ids: list[int], dates) -> dict[str, float]:
-    stmt = select(Payout).where(Payout.deleted_at.is_(None))
+    stmt = (
+        select(
+            Payout.status,
+            func.count(),
+            func.coalesce(func.sum(Payout.amount), 0),
+            func.coalesce(func.sum(Payout.link_count), 0),
+        )
+        .where(Payout.deleted_at.is_(None))
+        .group_by(Payout.status)
+    )
     if user.role != "admin":
         stmt = stmt.where(Payout.user_id == user.id)
     stmt = stmt.where(Payout.project_id.in_(project_ids or [-1]))
@@ -68,29 +83,26 @@ def _payout_totals(db: Session, user: User, project_ids: list[int], dates) -> di
         stmt = stmt.where(Payout.created_at >= dates["start"])
     if dates["end"] is not None:
         stmt = stmt.where(Payout.created_at <= dates["end"])
-    rows = db.execute(stmt).scalars().all()
-    due = sum(float(row.amount or 0) for row in rows if row.status == "due")
-    paid = sum(float(row.amount or 0) for row in rows if row.status == "paid")
+    due = paid = links = 0.0
+    due_count = count = 0
+    for status, row_count, amount, link_count in db.execute(stmt).all():
+        row_count = int(row_count or 0)
+        amount = float(amount or 0)
+        count += row_count
+        links += float(link_count or 0)
+        if status == "due":
+            due += amount
+            due_count += row_count
+        elif status == "paid":
+            paid += amount
     return {
         "due": round(due, 2),
         "paid": round(paid, 2),
         "total": round(due + paid, 2),
-        "links": sum(int(row.link_count or 0) for row in rows),
-        "due_count": sum(1 for row in rows if row.status == "due"),
-        "count": len(rows),
+        "links": int(links),
+        "due_count": due_count,
+        "count": count,
     }
-
-
-def _within(value: datetime | None, dates) -> bool:
-    if value is None:
-        return False
-    if value.tzinfo is None:
-        value = value.replace(tzinfo=timezone.utc)
-    if dates["start"] is not None and value < dates["start"]:
-        return False
-    if dates["end"] is not None and value > dates["end"]:
-        return False
-    return True
 
 
 def _placement_totals(
@@ -99,43 +111,99 @@ def _placement_totals(
     dates,
     user: User | None = None,
 ) -> dict[str, Any]:
-    stmt = select(BacklinkPlacement).where(
+    filters = [
         BacklinkPlacement.deleted_at.is_(None),
         BacklinkPlacement.is_active.is_(True),
         BacklinkPlacement.project_id.in_(project_ids or [-1]),
-    )
+    ]
     if user is not None and user.role != "admin":
         # Publishers only see links that reached them through their submissions.
-        stmt = stmt.where(
+        filters.append(
             BacklinkPlacement.submission.has(Submission.user_id == user.id)
         )
-    placements = db.execute(stmt).scalars().all()
-    approved = [item for item in placements if item.review_status == "approved"]
-    pending = [item for item in placements if item.review_status == "pending"]
-    returned = [item for item in placements if item.review_status == "returned"]
-    planned = [item for item in placements if item.review_status == "planned"]
-    gained = [
-        item
-        for item in placements
-        if item.first_verified_at is not None and _within(item.first_verified_at, dates)
-    ]
-    lost = [
-        item
-        for item in placements
-        if item.lost_at is not None and _within(item.lost_at, dates)
-    ]
-    metrics = placement_metrics(placements)
+    review_counts: dict[str, int] = {}
+    for status, count in db.execute(
+        select(BacklinkPlacement.review_status, func.count())
+        .where(*filters)
+        .group_by(BacklinkPlacement.review_status)
+    ).all():
+        review_counts[str(status or "")] = int(count or 0)
+
+    source_urls = list(
+        db.execute(
+            select(BacklinkPlacement.source_page_url)
+            .where(*filters, BacklinkPlacement.source_page_url.is_not(None))
+            .distinct()
+        ).scalars().all()
+    )
+    target_urls = list(
+        db.execute(
+            select(BacklinkPlacement.target_url)
+            .where(*filters, BacklinkPlacement.target_url.is_not(None))
+            .distinct()
+        ).scalars().all()
+    )
+    metrics = placement_metrics(
+        [{"source_page_url": url} for url in source_urls]
+        + [{"target_url": url} for url in target_urls]
+    )
+
+    approved_filters = [*filters, BacklinkPlacement.review_status == "approved"]
+    approved_sources = list(
+        db.execute(
+            select(BacklinkPlacement.source_page_url)
+            .where(*approved_filters, BacklinkPlacement.source_page_url.is_not(None))
+            .distinct()
+        ).scalars().all()
+    )
+    approved_targets = list(
+        db.execute(
+            select(BacklinkPlacement.target_url)
+            .where(*approved_filters, BacklinkPlacement.target_url.is_not(None))
+            .distinct()
+        ).scalars().all()
+    )
+    approved_metrics = placement_metrics(
+        [{"source_page_url": url} for url in approved_sources]
+        + [{"target_url": url} for url in approved_targets]
+    )
+
+    gained_stmt = (
+        select(func.count())
+        .select_from(BacklinkPlacement)
+        .where(*filters, BacklinkPlacement.first_verified_at.is_not(None))
+    )
+    lost_stmt = (
+        select(func.count())
+        .select_from(BacklinkPlacement)
+        .where(*filters, BacklinkPlacement.lost_at.is_not(None))
+    )
+    if dates["start"] is not None:
+        gained_stmt = gained_stmt.where(
+            BacklinkPlacement.first_verified_at >= dates["start"]
+        )
+        lost_stmt = lost_stmt.where(BacklinkPlacement.lost_at >= dates["start"])
+    if dates["end"] is not None:
+        gained_stmt = gained_stmt.where(
+            BacklinkPlacement.first_verified_at <= dates["end"]
+        )
+        lost_stmt = lost_stmt.where(BacklinkPlacement.lost_at <= dates["end"])
+    gained = int(db.execute(gained_stmt).scalar_one() or 0)
+    lost = int(db.execute(lost_stmt).scalar_one() or 0)
+
     return {
-        "approved": len(approved),
-        "pending": len(pending),
-        "returned": len(returned),
-        "planned": len(planned),
-        "gained": len(gained),
-        "lost": len(lost),
-        "net": len(gained) - len(lost),
-        "approved_metrics": placement_metrics(approved),
+        "approved": review_counts.get("approved", 0),
+        "pending": review_counts.get("pending", 0),
+        "returned": review_counts.get("returned", 0),
+        "planned": review_counts.get("planned", 0),
+        "gained": gained,
+        "lost": lost,
+        "net": gained - lost,
+        "approved_metrics": approved_metrics,
         "referring_domains": metrics["referring_domains"],
-        "top_domains": referring_domains(approved)[:8],
+        "top_domains": referring_domains(
+            [{"source_page_url": url} for url in approved_sources]
+        )[:8],
     }
 
 
@@ -143,7 +211,8 @@ def _scope_counts(
     db: Session, project_ids: list[int], dates, user: User | None = None
 ) -> dict[str, int]:
     stmt = (
-        select(TargetPage.id)
+        select(func.count())
+        .select_from(TargetPage)
         .where(
             TargetPage.deleted_at.is_(None),
             TargetPage.project_id.in_(project_ids or [-1]),
@@ -151,63 +220,100 @@ def _scope_counts(
     )
     if user is not None and user.role != "admin":
         stmt = stmt.where(TargetPage.id.in_(assigned_page_ids(user)))
-    targets = db.execute(stmt).scalars().all()
-    return {"targets": len(targets), "projects": len(project_ids)}
+    targets = int(db.execute(stmt).scalar_one() or 0)
+    return {"targets": targets, "projects": len(project_ids)}
 
 
 def _project_breakdown(
     db: Session, projects: list[Project], user: User, dates
 ) -> list[dict[str, Any]]:
-    rows: list[dict[str, Any]] = []
-    for project in projects:
-        placements = db.execute(
-            select(BacklinkPlacement).where(
-                BacklinkPlacement.project_id == project.id,
-                BacklinkPlacement.deleted_at.is_(None),
-                BacklinkPlacement.is_active.is_(True),
-            )
-        ).scalars().all()
-        if user.role != "admin":
-            placements = [
-                item
-                for item in placements
-                if item.submission_id is not None
-                and item.submission is not None
-                and item.submission.user_id == user.id
-            ]
-        approved = [item for item in placements if item.review_status == "approved"]
-        submissions_stmt = select(Submission).where(
-            Submission.project_id == project.id,
+    project_ids = [project.id for project in projects]
+    placement_filters = [
+        BacklinkPlacement.project_id.in_(project_ids or [-1]),
+        BacklinkPlacement.deleted_at.is_(None),
+        BacklinkPlacement.is_active.is_(True),
+    ]
+    if user.role != "admin":
+        placement_filters.append(
+            BacklinkPlacement.submission.has(Submission.user_id == user.id)
+        )
+
+    status_counts: dict[int, dict[str, int]] = defaultdict(dict)
+    for project_id, status, count in db.execute(
+        select(
+            BacklinkPlacement.project_id,
+            BacklinkPlacement.review_status,
+            func.count(),
+        )
+        .where(*placement_filters)
+        .group_by(BacklinkPlacement.project_id, BacklinkPlacement.review_status)
+    ).all():
+        status_counts[project_id][str(status or "")] = int(count or 0)
+
+    approved_sources: dict[int, list[str]] = defaultdict(list)
+    for project_id, url in db.execute(
+        select(BacklinkPlacement.project_id, BacklinkPlacement.source_page_url)
+        .where(
+            *placement_filters,
+            BacklinkPlacement.review_status == "approved",
+            BacklinkPlacement.source_page_url.is_not(None),
+        )
+        .distinct()
+    ).all():
+        approved_sources[project_id].append(url)
+
+    submission_counts: dict[int, dict[str, int]] = defaultdict(dict)
+    submissions_stmt = (
+        select(Submission.project_id, Submission.status, func.count())
+        .where(
+            Submission.project_id.in_(project_ids or [-1]),
             Submission.deleted_at.is_(None),
         )
-        if user.role != "admin":
-            submissions_stmt = submissions_stmt.where(Submission.user_id == user.id)
-        if dates["start"] is not None:
-            submissions_stmt = submissions_stmt.where(
-                Submission.created_at >= dates["start"]
-            )
-        if dates["end"] is not None:
-            submissions_stmt = submissions_stmt.where(
-                Submission.created_at <= dates["end"]
-            )
-        submissions = db.execute(submissions_stmt).scalars().all()
-        targets_stmt = select(TargetPage.id).where(
-            TargetPage.project_id == project.id,
+        .group_by(Submission.project_id, Submission.status)
+    )
+    if user.role != "admin":
+        submissions_stmt = submissions_stmt.where(Submission.user_id == user.id)
+    if dates["start"] is not None:
+        submissions_stmt = submissions_stmt.where(
+            Submission.created_at >= dates["start"]
+        )
+    if dates["end"] is not None:
+        submissions_stmt = submissions_stmt.where(
+            Submission.created_at <= dates["end"]
+        )
+    for project_id, status, count in db.execute(submissions_stmt).all():
+        submission_counts[project_id][str(status or "")] = int(count or 0)
+
+    target_counts: dict[int, int] = {}
+    targets_stmt = (
+        select(TargetPage.project_id, func.count())
+        .where(
+            TargetPage.project_id.in_(project_ids or [-1]),
             TargetPage.deleted_at.is_(None),
         )
-        if user.role != "admin":
-            targets_stmt = targets_stmt.where(TargetPage.id.in_(assigned_page_ids(user)))
-        targets = db.execute(targets_stmt).scalars().all()
+        .group_by(TargetPage.project_id)
+    )
+    if user.role != "admin":
+        targets_stmt = targets_stmt.where(TargetPage.id.in_(assigned_page_ids(user)))
+    for project_id, count in db.execute(targets_stmt).all():
+        target_counts[project_id] = int(count or 0)
+
+    rows: list[dict[str, Any]] = []
+    for project in projects:
+        statuses = status_counts.get(project.id, {})
+        submissions = submission_counts.get(project.id, {})
         rows.append(
             {
                 "project": project,
-                "targets": len(targets),
-                "approved": len(approved),
-                "pending": sum(1 for item in placements if item.review_status == "pending"),
-                "returned": sum(1 for item in placements if item.review_status == "returned"),
-                "referring_domains": placement_metrics(approved)["referring_domains"],
-                "submissions": len(submissions),
-                "awaiting": sum(1 for item in submissions if item.status == "review"),
+                "targets": target_counts.get(project.id, 0),
+                "approved": statuses.get("approved", 0),
+                "pending": statuses.get("pending", 0),
+                "returned": statuses.get("returned", 0),
+                "referring_domains": placement_metrics(
+                    [{"source_page_url": url} for url in approved_sources.get(project.id, [])]
+                )["referring_domains"],
+                "submissions": sum(submissions.values()),
+                "awaiting": submissions.get("review", 0),
             }
         )
     return rows
@@ -260,7 +366,9 @@ def _activity_timeline(
             }
         )
 
-    submission_stmt = select(Submission).where(
+    submission_stmt = select(Submission).options(
+        joinedload(Submission.project)
+    ).where(
         Submission.deleted_at.is_(None),
         Submission.project_id.in_(project_ids or [-1]),
     )
@@ -281,7 +389,9 @@ def _activity_timeline(
         )
 
     if user.role == "admin":
-        import_stmt = select(ImportBatch).where(
+        import_stmt = select(ImportBatch).options(
+            joinedload(ImportBatch.project)
+        ).where(
             ImportBatch.project_id.in_(project_ids or [-1]),
             ImportBatch.deleted_at.is_(None),
         )
@@ -299,7 +409,7 @@ def _activity_timeline(
                 "Website page import" if batch.kind == "pages" else "Backlink import",
             )
 
-    payout_stmt = select(Payout).where(
+    payout_stmt = select(Payout).options(joinedload(Payout.project)).where(
         Payout.deleted_at.is_(None),
         Payout.project_id.in_(project_ids or [-1]),
     )
@@ -320,7 +430,9 @@ def _activity_timeline(
             f"{payout.link_count} link(s) · {float(payout.amount or 0):,.2f}",
         )
 
-    placement_base = select(BacklinkPlacement).where(
+    placement_base = select(BacklinkPlacement).options(
+        joinedload(BacklinkPlacement.project)
+    ).where(
         BacklinkPlacement.project_id.in_(project_ids or [-1]),
         BacklinkPlacement.deleted_at.is_(None),
         BacklinkPlacement.is_active.is_(True),
@@ -372,12 +484,15 @@ def dashboard(
     db: Session = Depends(get_db),
     user: User = Depends(current_user),
 ):
+    if getattr(user, "role", None) == "admin":
+        return RedirectResponse("/seo-reports/overview", status_code=303)
     context = project_context(request, db, user)
     dates = date_range(request)
     project_ids = scoped_project_ids(context)
 
     submission_stmt = (
         select(Submission)
+        .options(joinedload(Submission.project))
         .where(
             Submission.deleted_at.is_(None),
             Submission.project_id.in_(project_ids or [-1]),
@@ -393,6 +508,7 @@ def dashboard(
 
     payout_stmt = (
         select(Payout)
+        .options(joinedload(Payout.project))
         .where(
             Payout.deleted_at.is_(None),
             Payout.project_id.in_(project_ids or [-1]),
@@ -408,6 +524,7 @@ def dashboard(
 
     deadline_stmt = (
         select(Submission)
+        .options(joinedload(Submission.project))
         .where(
             Submission.deleted_at.is_(None),
             Submission.due_at.is_not(None),

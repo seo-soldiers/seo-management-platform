@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block header_actions %}
+<a class="btn btn-sm btn-outline-secondary" href="/seo-reports/dabl{% if selected_project %}?project_id={{ selected_project.id }}{% endif %}">Back to DA / Backlinks</a>
+{% endblock %}
+{% block content %}
+{% for d in dates|reverse %}
+{% set day_rows = by_date.get(d, {}) %}
+<div class="card mb-3">
+  <div class="card-header fw-semibold">{{ d.strftime('%d/%m/%Y') }}</div>
+  <div class="card-body p-0">
+    <div class="table-responsive">
+      <table class="table table-sm table-bordered align-middle mb-0">
+        <thead class="table-light">
+          <tr>
+            <th rowspan="2" style="min-width:180px">Project Name</th>
+            <th rowspan="2" style="min-width:220px">Website URL</th>
+            <th colspan="5" class="text-center">With WWW</th>
+            <th colspan="4" class="text-center">Without WWW</th>
+          </tr>
+          <tr>
+            <th>DA</th><th>Backlinks</th><th>BL Dofollow</th><th>RD</th><th>RD Dofollow</th>
+            <th>BL</th><th>BL Dofollow</th><th>RD</th><th>RD Dofollow</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for p in projects %}
+          {% set r = day_rows.get(p.id) %}
+          <tr>
+            <td class="fw-semibold">{{ p.name }}</td>
+            <td class="text-break"><a href="{{ p.website_url }}" target="_blank" rel="noopener">{{ p.website_url or '-' }}</a></td>
+            <td>{{ r.domain_authority if r and r.domain_authority is not none else '-' }}</td>
+            <td>{{ r.backlinks if r and r.backlinks else '-' }}</td>
+            <td>{{ r.backlinks_dofollow if r and r.backlinks_dofollow else '-' }}</td>
+            <td>{{ r.referring_domains if r and r.referring_domains else '-' }}</td>
+            <td>{{ r.referring_domains_dofollow if r and r.referring_domains_dofollow else '-' }}</td>
+            <td>{{ r.backlinks_nowww if r and r.backlinks_nowww else '-' }}</td>
+            <td>{{ r.backlinks_dofollow_nowww if r and r.backlinks_dofollow_nowww else '-' }}</td>
+            <td>{{ r.referring_domains_nowww if r and r.referring_domains_nowww else '-' }}</td>
+            <td>{{ r.referring_domains_dofollow_nowww if r and r.referring_domains_dofollow_nowww else '-' }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% else %}
+<div class="card"><div class="card-body"><p class="hint mb-0">No DA/BL entries yet.</p></div></div>
+{% endfor %}
+{% endblock %}
+

@@ -4,12 +4,13 @@
 <a class="btn btn-sm btn-outline-brand" href="/crawler/runs/{{ run.id }}/export/xlsx">XLSX</a>
 <a class="btn btn-sm btn-outline-brand" href="/crawler/runs/{{ run.id }}/export/csv">CSV</a>
 <a class="btn btn-sm btn-outline-brand" href="/crawler/runs/{{ run.id }}/export/docx">DOCX</a>
+<a class="btn btn-sm btn-brand" href="/crawler/runs/{{ run.id }}/client-report">Client Audit Report</a>
 {% if run.status in ['pending', 'running'] %}
-<button class="btn btn-sm btn-outline-danger" type="button" data-cancel-run>Cancel crawl</button>
+<button class="btn btn-sm btn-outline-danger" type="button" data-cancel-run>Cancel audit</button>
 {% endif %}
-<form method="post" action="/crawler/runs/{{ run.id }}/delete" class="m-0 d-inline" data-confirm="Move this crawl to Trash?">
+<form method="post" action="/crawler/runs/{{ run.id }}/delete" class="m-0 d-inline" data-confirm="Move this audit to Trash?">
   {{ ui.csrf_field() }}
-  <button class="btn btn-sm btn-outline-danger" type="submit">Delete crawl</button>
+  <button class="btn btn-sm btn-outline-danger" type="submit">Delete audit</button>
 </form>
 {% endblock %}
 
@@ -212,3 +213,4 @@
   <!-- filter:fragment:end -->
 </div>
 {% endblock %}
+

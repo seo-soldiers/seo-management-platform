@@ -83,6 +83,7 @@
       </div>
     </div>
   </div>
+</div>
 {% if referring_domain_rows %}
 <div class="card mb-3">
   <div class="card-header">Referring domains <span class="badge badge-neutral">{{ referring_domain_rows|length }}</span></div>
@@ -112,7 +113,7 @@
         {% for target in zero_targets[:100] %}
         <tr>
           <td class="url-cell"><span class="url">{{ target.url|truncate_url(72) }}</span></td>
-          <td>{{ target.project.name if target.project else "—" }}</td>
+          <td>{{ target.project_name or "—" }}</td>
           <td>{{ target.primary_keyword or "—" }}</td>
         </tr>
         {% endfor %}
@@ -129,10 +130,10 @@
     <table class="table table-hover mb-0">
       <thead><tr><th>Target page</th><th>Project</th><th class="text-end">Approved</th><th class="text-end">Pending</th><th class="text-end">Returned</th><th class="text-end">Planned</th><th class="text-end">All rows</th></tr></thead>
       <tbody>
-        {% for row in rows[:300] %}
+        {% for row in page.items %}
         <tr>
-          <td class="url-cell"><span class="url">{{ row.target.url|truncate_url(64) }}</span></td>
-          <td>{{ row.target.project.name if row.target.project else "—" }}</td>
+          <td class="url-cell"><span class="url">{{ row.target_url|truncate_url(64) }}</span></td>
+          <td>{{ row.project_name or "—" }}</td>
           <td class="text-end">{{ row.counts.approved }}</td>
           <td class="text-end">{{ row.counts.pending }}</td>
           <td class="text-end">{{ row.counts.returned }}</td>
@@ -145,7 +146,7 @@
       </tbody>
     </table>
   </div>
-  {% if rows|length > 300 %}<div class="card-body hint">Showing the first 300 of {{ rows|length }} target pages.</div>{% endif %}
+  <div class="card-body pt-2">{{ ui.pagination(page) }}</div>
 </div>
 </div>
 <!-- filter:fragment:end -->
@@ -154,3 +155,4 @@
 {% block scripts %}
 <script src="/static/js/coverage-chart.js?v={{ asset_version }}"></script>
 {% endblock %}
+

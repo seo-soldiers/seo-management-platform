@@ -6,19 +6,41 @@ import io
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse, StreamingResponse
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from ..backlink_verifier import placements_for_scope
 from ..constants import (
+    ACCESS_BLOCKED,
+    ANCHOR_TEXT_MISMATCH,
     ATTENTION_STATUSES,
+    CONNECTION_ERROR,
+    DNS_FAILURE,
+    LINK_FOUND,
     LINK_MISSING,
     NEEDS_SOURCE_URL,
+    NOFOLLOW,
+    PARSING_ERROR,
     PENDING_VERIFICATION,
     PLACEMENT_STATUSES,
+    RESPONSE_TOO_LARGE,
+    SOURCE_PAGE_404,
+    SOURCE_PAGE_410,
+    SOURCE_PAGE_REDIRECT,
+    SOURCE_PAGE_SERVER_ERROR,
+    SPONSORED,
+    TARGET_PAGE_ERROR,
+    TIMEOUT,
+    TLS_ERROR,
+    UGC,
+    UNSUPPORTED_CONTENT,
+    VERIFICATION_INCONCLUSIVE,
+    VERIFIED_STATUSES,
+    WRONG_DESTINATION,
+    WRONG_DESTINATION_UNRELATED,
     status_category,
 )
-from ..database import get_db
+from ..database import get_db, utcnow
 from ..exporter import build_report, csv_bytes, safe_filename, xlsx_bytes
 from ..jobs import cancel_run, launch_backlink_run
 from ..models import (
@@ -105,67 +127,109 @@ def backlink_checker_page(
     order: str = "asc",
 ):
     selected = project_arg(request)
-    placements = db.execute(
-        _placement_filters(
-            select(BacklinkPlacement).where(BacklinkPlacement.is_active.is_(True)),
-            project_id=selected,
-            status=status,
-            q=q,
-            category=category,
-        ).order_by(BacklinkPlacement.id)
-    ).scalars().all()
-    _sort_key = {
-        "id": lambda p: p.id,
-        "project": lambda p: p.project_id,
-        "target": lambda p: (p.target_url or "").lower(),
-        "source": lambda p: (p.source_page_url or "").lower(),
-        "anchor": lambda p: (p.expected_anchor_text or "").lower(),
-        "status": lambda p: (p.verification_status or "").lower(),
-        "checked": lambda p: (p.last_checked_at is not None, p.last_checked_at),
-    }.get(sort if sort in {"id","project","target","source","anchor","status","checked"} else "id")
-    reverse = order == "desc"
-    placements.sort(key=_sort_key, reverse=reverse)
+    per_page = min(per_page_arg(request, 100), 200)
+    page_no = page_arg(request)
+    base_stmt = _placement_filters(
+        select(BacklinkPlacement).where(BacklinkPlacement.is_active.is_(True)),
+        project_id=selected,
+        status=status,
+        q=q,
+        category=category,
+    )
+    count_stmt = _placement_filters(
+        select(BacklinkPlacement.verification_status, func.count())
+        .where(BacklinkPlacement.is_active.is_(True))
+        .group_by(BacklinkPlacement.verification_status),
+        project_id=selected,
+        status=status,
+        q=q,
+        category=category,
+    )
     counts = {
-        "total": len(placements),
-        "verified": sum(
-            1
-            for p in placements
-            if status_category(p.verification_status) == "success"
-        ),
-        "missing": sum(1 for p in placements if p.verification_status == LINK_MISSING),
-        "attention": sum(
-            1
-            for p in placements
-            if status_category(p.verification_status) in {"problem", "attention", "inconclusive"}
-            and p.verification_status != LINK_MISSING
-        ),
-        "pending": sum(
-            1
-            for p in placements
-            if p.verification_status in {NEEDS_SOURCE_URL, PENDING_VERIFICATION}
-        ),
-        "missing_source": sum(1 for p in placements if not p.source_page_url),
+        "total": 0,
+        "verified": 0,
+        "missing": 0,
+        "attention": 0,
+        "pending": 0,
+        "missing_source": 0,
     }
+    for item_status, item_count in db.execute(count_stmt).all():
+        item_count = int(item_count or 0)
+        counts["total"] += item_count
+        category_name = status_category(item_status)
+        if category_name == "success":
+            counts["verified"] += item_count
+        if item_status == LINK_MISSING:
+            counts["missing"] += item_count
+        if category_name in {"problem", "attention", "inconclusive"} and item_status != LINK_MISSING:
+            counts["attention"] += item_count
+        if item_status in {NEEDS_SOURCE_URL, PENDING_VERIFICATION}:
+            counts["pending"] += item_count
+    missing_source_stmt = _placement_filters(
+        select(func.count())
+        .select_from(BacklinkPlacement)
+        .where(
+            BacklinkPlacement.is_active.is_(True),
+            or_(
+                BacklinkPlacement.source_page_url.is_(None),
+                BacklinkPlacement.source_page_url == "",
+            ),
+        ),
+        project_id=selected,
+        status=status,
+        q=q,
+        category=category,
+    )
+    counts["missing_source"] = int(db.execute(missing_source_stmt).scalar_one() or 0)
+
+    sort_key = sort if sort in {"id", "project", "target", "source", "anchor", "status", "checked"} else "id"
+    ascending = order == "asc"
+    stmt = base_stmt
+    if sort_key == "project":
+        stmt = stmt.join(Project, Project.id == BacklinkPlacement.project_id)
+        sort_column = Project.name
+    elif sort_key == "target":
+        sort_column = BacklinkPlacement.target_url
+    elif sort_key == "source":
+        sort_column = BacklinkPlacement.source_page_url
+    elif sort_key == "anchor":
+        sort_column = BacklinkPlacement.expected_anchor_text
+    elif sort_key == "status":
+        sort_column = BacklinkPlacement.verification_status
+    elif sort_key == "checked":
+        sort_column = BacklinkPlacement.last_checked_at
+    else:
+        sort_column = BacklinkPlacement.id
+    order_by = [sort_column.asc() if ascending else sort_column.desc()]
+    if sort_key != "id":
+        order_by.append(BacklinkPlacement.id.desc())
+    total = counts["total"]
+    pages = max(1, (total + per_page - 1) // per_page)
+    page_no = min(max(1, page_no), pages)
+    start = (page_no - 1) * per_page
+    items = list(
+        db.execute(stmt.order_by(*order_by).offset(start).limit(per_page)).scalars().all()
+    )
     page = {
-        "items": placements[(page_arg(request) - 1) * per_page_arg(request, 100) :][
-            : per_page_arg(request, 100)
-        ],
-        "total": len(placements),
-        "page": page_arg(request),
-        "per_page": per_page_arg(request, 100),
+        "items": items,
+        "total": total,
+        "page": page_no,
+        "per_page": per_page,
+        "pages": pages,
+        "has_prev": page_no > 1,
+        "has_next": page_no < pages,
+        "start": start + 1 if total else 0,
+        "end": min(start + per_page, total),
     }
-    page["pages"] = max(1, (page["total"] + page["per_page"] - 1) // page["per_page"])
-    page["page"] = min(page["page"], page["pages"])
-    page["has_prev"] = page["page"] > 1
-    page["has_next"] = page["page"] < page["pages"]
-    page["start"] = (page["page"] - 1) * page["per_page"] + 1 if page["total"] else 0
-    page["end"] = min(page["page"] * page["per_page"], page["total"])
-    runs = db.execute(
+    runs_stmt = (
         select(BacklinkCheckRun)
         .where(BacklinkCheckRun.deleted_at.is_(None))
         .order_by(BacklinkCheckRun.created_at.desc())
         .limit(15)
-    ).scalars().all()
+    )
+    if selected:
+        runs_stmt = runs_stmt.where(BacklinkCheckRun.project_id == selected)
+    runs = db.execute(runs_stmt).scalars().all()
     return render(
         request,
         "backlink_checker.html",
@@ -189,8 +253,10 @@ def backlink_checker_page(
 
 
 @router.get("/backlink-checker/active-run")
-def backlink_checker_active_run(db: Session = Depends(get_db)):
-    run = db.execute(
+def backlink_checker_active_run(
+    db: Session = Depends(get_db), project_id: int | None = None
+):
+    stmt = (
         select(BacklinkCheckRun)
         .where(
             BacklinkCheckRun.deleted_at.is_(None),
@@ -198,7 +264,10 @@ def backlink_checker_active_run(db: Session = Depends(get_db)):
         )
         .order_by(BacklinkCheckRun.created_at.desc())
         .limit(1)
-    ).scalar_one_or_none()
+    )
+    if project_id is not None:
+        stmt = stmt.where(BacklinkCheckRun.project_id == project_id)
+    run = db.execute(stmt).scalar_one_or_none()
     if run is None:
         return JSONResponse({"active": False})
     total = int(run.total_placements or 0)
@@ -333,7 +402,7 @@ def backlink_cancel(request: Request, run_id: int, db: Session = Depends(get_db)
 
 
 @router.post("/backlink-checker/runs/{run_id}/delete")
-def backlink_delete(request: Request, run_id: int, db: Session = Depends(get_db)):
+def backlink_delete(request: Request, run_id: int, db: Session = Depends(get_db), next: str = Form("/backlink-checker")):
     run = db.get(BacklinkCheckRun, run_id)
     if run is None or run.deleted_at is not None:
         raise HTTPException(status_code=404, detail="Backlink run not found")
@@ -343,7 +412,8 @@ def backlink_delete(request: Request, run_id: int, db: Session = Depends(get_db)
 
     soft_delete_backlink_run(db, run)
     flash_success(request, f"Backlink run #{run_id} moved to Trash.")
-    return RedirectResponse("/backlink-checker", status_code=303)
+    target = "/history" if str(next or "").startswith("/history") else "/backlink-checker"
+    return RedirectResponse(target, status_code=303)
 
 
 @router.get("/backlink-checker/runs/{run_id}/export/{fmt}")
@@ -533,6 +603,42 @@ def placement_edit(
     db.commit()
     flash_success(request, "Placement updated.")
     return RedirectResponse(f"/placements/{placement.id}", status_code=303)
+
+
+@router.post("/placements/{placement_id}/manual-verify")
+def placement_manual_verify(
+    request: Request,
+    placement_id: int,
+    db: Session = Depends(get_db),
+    status: str = Form(...),
+    note: str = Form(""),
+):
+    placement = db.get(BacklinkPlacement, placement_id)
+    if placement is None:
+        raise HTTPException(status_code=404, detail="Placement not found")
+    allowed = {
+        LINK_FOUND, NOFOLLOW, SPONSORED, UGC,
+        LINK_MISSING, ANCHOR_TEXT_MISMATCH, WRONG_DESTINATION, WRONG_DESTINATION_UNRELATED,
+        ACCESS_BLOCKED, VERIFICATION_INCONCLUSIVE, TIMEOUT, DNS_FAILURE, TLS_ERROR,
+        CONNECTION_ERROR, SOURCE_PAGE_404, SOURCE_PAGE_410, SOURCE_PAGE_SERVER_ERROR,
+        SOURCE_PAGE_REDIRECT, UNSUPPORTED_CONTENT, PARSING_ERROR, RESPONSE_TOO_LARGE,
+        NEEDS_SOURCE_URL, PENDING_VERIFICATION, TARGET_PAGE_ERROR,
+    }
+    if status not in allowed:
+        flash_error(request, "Invalid manual verification status.")
+        return RedirectResponse(f"/placements/{placement_id}", status_code=303)
+    previous = placement.verification_status
+    placement.previous_verification_status = previous
+    placement.verification_status = status
+    placement.last_checked_at = utcnow()
+    placement.error_details = (note.strip() or "Manually verified by admin.") + " [manual]"
+    placement.change_type = "manual_override"
+    if status in VERIFIED_STATUSES:
+        placement.first_verified_at = placement.first_verified_at or placement.last_checked_at
+        placement.last_verified_at = placement.last_checked_at
+    db.commit()
+    flash_success(request, f"Placement manually set to {status}.")
+    return RedirectResponse(f"/placements/{placement_id}", status_code=303)
 
 
 @router.post("/placements/{placement_id}/verify")

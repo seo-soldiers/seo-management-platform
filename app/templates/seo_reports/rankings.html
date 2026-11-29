@@ -12,17 +12,18 @@
 {% block content %}
 <div class="hint mb-3">{{ project.name }}{% if project.website_url %} · {{ project.website_url }}{% endif %}</div>
 <div class="row g-3 mb-3">
-  <div class="col-sm-6 col-xl-2"><div class="card h-100"><div class="card-body py-3"><div class="hint mb-1">Total Keywords</div><div class="fs-4 fw-semibold">{{ counts.all }}</div></div></div></div>
-  <div class="col-sm-6 col-xl-2"><div class="card h-100 border-warning"><div class="card-body py-3"><div class="hint mb-1">Not Ranking</div><div class="fs-4 fw-semibold text-warning">{{ counts.not_ranking }}</div></div></div></div>
-  <div class="col-sm-6 col-xl-2"><div class="card h-100"><div class="card-body py-3"><div class="hint mb-1">1st Page</div><div class="fs-4 fw-semibold text-success">{{ counts.page1 }}</div></div></div></div>
-  <div class="col-sm-6 col-xl-2"><div class="card h-100"><div class="card-body py-3"><div class="hint mb-1">2nd Page</div><div class="fs-4 fw-semibold text-primary">{{ counts.page2 }}</div></div></div></div>
-  <div class="col-sm-6 col-xl-2"><div class="card h-100"><div class="card-body py-3"><div class="hint mb-1">3rd Page</div><div class="fs-4 fw-semibold text-info">{{ counts.page3 }}</div></div></div></div>
-  <div class="col-sm-6 col-xl-2"><div class="card h-100"><div class="card-body py-3"><div class="hint mb-1">Above 3rd Page</div><div class="fs-4 fw-semibold text-secondary">{{ counts.page_above3 }}</div></div></div></div>
+  <div class="col-sm-6 col-lg-4 col-xl"><div class="card h-100 "><div class="card-body py-3"><div class="hint mb-1">Total Keywords</div><div class="fs-4 fw-semibold ">{{ counts.all }}</div>{% set pc = count_changes.get('all') %}{% if pc is not none %}<div class="small {{ 'text-success' if pc > 0 else ('text-danger' if pc < 0 else 'text-muted') }}">{{ '+' if pc > 0 else '' }}{{ pc }}% vs prev</div>{% endif %}</div></div></div>
+  <div class="col-sm-6 col-lg-4 col-xl"><div class="card h-100 border-warning"><div class="card-body py-3"><div class="hint mb-1">Not Ranking</div><div class="fs-4 fw-semibold text-warning">{{ counts.not_ranking }}</div>{% set pc = count_changes.get('not_ranking') %}{% if pc is not none %}<div class="small {{ 'text-danger' if pc > 0 else ('text-success' if pc < 0 else 'text-muted') }}">{{ '+' if pc > 0 else '' }}{{ pc }}% vs prev</div>{% endif %}</div></div></div>
+  <div class="col-sm-6 col-lg-4 col-xl"><div class="card h-100 "><div class="card-body py-3"><div class="hint mb-1">1st Page</div><div class="fs-4 fw-semibold text-success">{{ counts.page1 }}</div>{% set pc = count_changes.get('page1') %}{% if pc is not none %}<div class="small {{ 'text-success' if pc > 0 else ('text-danger' if pc < 0 else 'text-muted') }}">{{ '+' if pc > 0 else '' }}{{ pc }}% vs prev</div>{% endif %}</div></div></div>
+  <div class="col-sm-6 col-lg-4 col-xl"><div class="card h-100 "><div class="card-body py-3"><div class="hint mb-1">2nd Page</div><div class="fs-4 fw-semibold text-primary">{{ counts.page2 }}</div>{% set pc = count_changes.get('page2') %}{% if pc is not none %}<div class="small {{ 'text-success' if pc > 0 else ('text-danger' if pc < 0 else 'text-muted') }}">{{ '+' if pc > 0 else '' }}{{ pc }}% vs prev</div>{% endif %}</div></div></div>
+  <div class="col-sm-6 col-lg-4 col-xl"><div class="card h-100 "><div class="card-body py-3"><div class="hint mb-1">3rd Page</div><div class="fs-4 fw-semibold text-info">{{ counts.page3 }}</div>{% set pc = count_changes.get('page3') %}{% if pc is not none %}<div class="small {{ 'text-success' if pc > 0 else ('text-danger' if pc < 0 else 'text-muted') }}">{{ '+' if pc > 0 else '' }}{{ pc }}% vs prev</div>{% endif %}</div></div></div>
+  <div class="col-sm-6 col-lg-4 col-xl"><div class="card h-100 "><div class="card-body py-3"><div class="hint mb-1">4th Page</div><div class="fs-4 fw-semibold text-secondary">{{ counts.page4 }}</div>{% set pc = count_changes.get('page4') %}{% if pc is not none %}<div class="small {{ 'text-success' if pc > 0 else ('text-danger' if pc < 0 else 'text-muted') }}">{{ '+' if pc > 0 else '' }}{{ pc }}% vs prev</div>{% endif %}</div></div></div>
+  <div class="col-sm-6 col-lg-4 col-xl"><div class="card h-100 "><div class="card-body py-3"><div class="hint mb-1">5th+ Page</div><div class="fs-4 fw-semibold text-secondary">{{ counts.page5plus }}</div>{% set pc = count_changes.get('page5plus') %}{% if pc is not none %}<div class="small {{ 'text-success' if pc > 0 else ('text-danger' if pc < 0 else 'text-muted') }}">{{ '+' if pc > 0 else '' }}{{ pc }}% vs prev</div>{% endif %}</div></div></div>
 </div>
 
 <div class="card mb-3">
   <div class="card-body">
-    <form method="get" action="/seo-reports/projects/{{ project.id }}/rankings" class="row g-2 align-items-end">
+    <form method="get" action="/seo-reports/projects/{{ project.id }}/rankings" class="row g-2 align-items-end js-auto-filter" data-filter-form>
       <div class="col-12 col-md-4">
         <label class="form-label mb-1 small fw-semibold" for="q">Search</label>
         <input class="form-control form-control-sm" id="q" name="q" value="{{ q }}" placeholder="Search URL or keyword...">
@@ -32,34 +33,100 @@
         <select class="form-select form-select-sm" id="status" name="status">
           <option value="all" {% if status=='all' %}selected{% endif %}>All</option>
           <option value="not_ranking" {% if status=='not_ranking' %}selected{% endif %}>Not Ranking</option>
-          <option value="not_working" {% if status=='not_working' %}selected{% endif %}>Not Working</option>
-          <option value="optimized" {% if status=='optimized' %}selected{% endif %}>Optimized</option>
+          <option value="page1" {% if status=='page1' %}selected{% endif %}>1st Page</option>
+          <option value="page2" {% if status=='page2' %}selected{% endif %}>2nd Page</option>
+          <option value="page3" {% if status=='page3' %}selected{% endif %}>3rd Page</option>
+          <option value="page4" {% if status=='page4' %}selected{% endif %}>4th Page</option>
+          <option value="page5plus" {% if status=='page5plus' %}selected{% endif %}>5th+ Page</option>
           <option value="not_updated" {% if status=='not_updated' %}selected{% endif %}>Not Updated (7 days)</option>
         </select>
       </div>
+      <div class="col-12 col-md-3">
+        <label class="form-label mb-1 small fw-semibold" for="tracking">Tracking</label>
+        <select class="form-select form-select-sm" id="tracking" name="tracking">
+          <option value="all" {% if tracking == 'all' %}selected{% endif %}>All</option>
+          <option value="tracked" {% if tracking == 'tracked' %}selected{% endif %}>Tracked</option>
+          <option value="not_tracked" {% if tracking == 'not_tracked' %}selected{% endif %}>Not Tracked</option>
+        </select>
+      </div>
       <div class="col-12 col-md-2">
-        <button class="btn btn-sm btn-brand w-100" type="submit">Apply</button>
+        <div class="hint small mb-0">Auto-applies on change</div>
       </div>
     </form>
   </div>
 </div>
 
-<div class="card">
-  <div class="card-header fw-semibold">Ranking Targets</div>
+<div class="card mb-3">
+  <div class="card-header fw-semibold">Check SERP via Serper</div>
+  <div class="card-body py-3">
+    <form method="post" action="/seo-reports/projects/{{ project.id }}/rankings/check-serper" id="serperCheckForm" class="row g-2 align-items-end" data-no-loading>
+      {{ ui.csrf_field() }}
+      <div class="col-md-2">
+        <label class="form-label mb-1 small fw-semibold" for="serper_checked_date">Check Date</label>
+        <input type="date" class="form-control form-control-sm" id="serper_checked_date" name="checked_date" value="{{ today }}">
+      </div>
+      <div class="col-md-3 position-relative">
+        <label class="form-label mb-1 small fw-semibold" for="serper_location">Location</label>
+        <input type="text" class="form-control form-control-sm" id="serper_location" name="location" placeholder="e.g. Chennai, Tamil Nadu, India" autocomplete="off">
+        <div id="serperLocationSuggestions" class="list-group position-absolute w-100 shadow-sm d-none" style="z-index:1050; max-height:240px; overflow:auto;"></div>
+      </div>
+      <div class="col-md-1">
+        <label class="form-label mb-1 small fw-semibold" for="serper_gl">GL</label>
+        <input type="text" class="form-control form-control-sm" id="serper_gl" name="gl" value="in" placeholder="in" maxlength="5">
+      </div>
+      <div class="col-md-1">
+        <label class="form-label mb-1 small fw-semibold" for="serper_hl">HL</label>
+        <input type="text" class="form-control form-control-sm" id="serper_hl" name="hl" value="en" maxlength="5">
+      </div>
+      <div class="col-md-1">
+        <label class="form-label mb-1 small fw-semibold" for="serper_max_pages">Pages</label>
+        <input type="number" class="form-control form-control-sm" id="serper_max_pages" name="max_pages" value="10" min="1" max="15">
+      </div>
+      <div class="col-md-2">
+        <label class="form-label mb-1 small fw-semibold d-none d-md-block">&nbsp;</label>
+        <button class="btn btn-sm btn-brand w-100" type="submit" {% if not serper_configured %}disabled title="Set SERPER_API_KEY in config/env"{% endif %}>Check Selected</button>
+      </div>
+      <div class="col-md-2">
+        <label class="form-label mb-1 small fw-semibold d-none d-md-block">&nbsp;</label>
+        <div class="small {% if serper_configured %}text-success{% else %}text-danger{% endif %}">
+          {% if serper_configured %}Serper configured{% if serper_balance is not none %} · {{ serper_balance }} credits left{% endif %}{% else %}Set SERPER_API_KEY{% endif %}
+        </div>
+      </div>
+    </form>
+    <div class="hint mt-2 mb-0">Select keywords in the table below, set location/GL/HL, then click <strong>Check Selected</strong>. Stops at the page where URL is found (max pages). Manual weekly update is still available below.</div>
+    <div id="serperJobStatus" class="mt-2 small d-none"></div>
+    <div class="mt-2 d-none" id="serperJobActions">
+      <button type="button" class="btn btn-sm btn-outline-danger" id="serperCancelBtn">Cancel Check</button>
+    </div>
+  </div>
+</div>
+
+<div class="card" data-filter-results>
+  <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+    <span class="fw-semibold">Ranking Targets</span>
+    <span class="small text-muted">Select rows for Serper check</span>
+  </div>
   <div class="card-body p-0">
     <div class="table-responsive">
       <table class="table table-hover align-middle mb-0" id="rankingsTable">
-        <thead><tr><th>URL</th><th>Keyword</th><th>Last SERP</th><th>Page</th><th>Positions</th><th>Changes</th><th class="text-end">Action</th></tr></thead>
+        <thead><tr><th style="width:36px"><input type="checkbox" class="form-check-input" id="selectAllRankTargets" title="Select all"></th><th>URL</th><th>Keyword</th><th>Last SERP</th><th>Page</th><th>Position</th><th>Changes</th><th class="text-end">Action</th></tr></thead>
         <tbody>
           {% for row in rows %}
           {% set t = row.target %}{% set lu = row.latest %}
           <tr class="{% if row.not_ranking %}table-warning{% endif %}">
+            <td><input type="checkbox" class="form-check-input js-rank-target-check" name="target_ids" value="{{ t.id }}" form="serperCheckForm"></td>
             <td><a href="{{ t.url }}" target="_blank" rel="noopener" class="small">{{ t.url }}</a></td>
             <td class="fw-semibold">{{ t.keyword }}</td>
-            <td>{{ lu.checked_date.strftime('%Y-%m-%d') if lu else '—' }}</td>
-            <td>{{ lu.serp_page if lu and lu.serp_page is not none else '—' }}</td>
+            <td>{{ lu.checked_date.strftime('%Y-%m-%d') if lu else '-' }}</td>
+            <td>{% if lu and lu.serp_page is not none and lu.serp_page != 0 %}{{ lu.serp_page }}{% else %}-{% endif %}</td>
             <td>
-              {% if lu and lu.position is not none and lu.position != 0 %}{{ lu.position }}{% else %}<span class="badge text-bg-warning">Not Ranking</span>{% endif %}
+              {% if lu and lu.position is not none and lu.position != 0 and lu.serp_page is not none and lu.serp_page != 0 %}
+                {% set pos_on_page = lu.position - ((lu.serp_page - 1) * 10) %}
+                <span class="fw-semibold">{{ pos_on_page }}</span>
+              {% else %}
+                <span class="badge text-bg-warning">Not Ranking</span>
+              {% endif %}
+              {% if lu and lu.note %}<div class="small text-info">{{ lu.note }}</div>{% endif %}
               {% if row.not_updated %}<div class="small text-muted">Not updated 7d+</div>{% endif %}
             </td>
             <td>
@@ -68,19 +135,36 @@
                 {% if ch.diff > 0 %}<span class="badge text-bg-success">▲ {{ ch.diff }}</span>
                 {% elif ch.diff < 0 %}<span class="badge text-bg-danger">▼ {{ ch.diff * -1 }}</span>
                 {% else %}<span class="badge text-bg-secondary">No Change</span>{% endif %}
-                <div class="small text-muted">{{ ch.prev }} → {{ ch.now }}</div>
+                {% set prev_pp = (ch.prev - ((row.prev.serp_page - 1) * 10)) if row.prev and row.prev.serp_page else ch.prev %}
+                {% set now_pp = (ch.now - ((row.latest.serp_page - 1) * 10)) if row.latest and row.latest.serp_page else ch.now %}
+                <div class="small text-muted">P{{ row.prev.serp_page if row.prev and row.prev.serp_page else '?' }} #{{ prev_pp }} → P{{ row.latest.serp_page if row.latest and row.latest.serp_page else '?' }} #{{ now_pp }}</div>
               {% else %}<span class="text-muted">—</span>{% endif %}
             </td>
             <td class="text-end">
-              <div class="d-inline-flex gap-1">
-                <button class="btn btn-sm btn-outline-brand js-view-ranking-history" type="button" data-bs-toggle="modal" data-bs-target="#rankingHistoryModal" data-history-url="/seo-reports/projects/{{ project.id }}/rankings/{{ t.id }}/history">View History</button>
-                <button class="btn btn-sm btn-outline-secondary js-edit-ranking-target" type="button" data-bs-toggle="modal" data-bs-target="#rankingTargetModal" data-edit-action="/seo-reports/projects/{{ project.id }}/rankings/{{ t.id }}/edit" data-url="{{ t.url|e }}" data-keyword="{{ t.keyword|e }}">Edit</button>
-                <form method="post" action="/seo-reports/projects/{{ project.id }}/rankings/{{ t.id }}/delete" class="d-inline js-delete-ranking-target">{{ ui.csrf_field() }}<button class="btn btn-sm btn-outline-danger" type="submit">Delete</button></form>
+              <div class="d-inline-flex gap-1 flex-wrap justify-content-end">
+                <form method="post" action="/seo-reports/projects/{{ project.id }}/rankings/{{ t.id }}/toggle-tracking" class="d-inline m-0">{{ ui.csrf_field() }}
+                  <button class="btn btn-sm {{ 'btn-success' if t.is_active else 'btn-outline-secondary' }}" type="submit" title="{{ 'Disable tracking' if t.is_active else 'Enable tracking' }}" aria-label="{{ 'Disable tracking' if t.is_active else 'Enable tracking' }}">
+                    {% if t.is_active %}
+                    <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" fill="currentColor" viewBox="0 0 16 16" aria-hidden="true"><path d="M16 8s-3-5.5-8-5.5S0 8 0 8s3 5.5 8 5.5S16 8 16 8M1.173 8a13 13 0 0 1 1.66-2.043C4.12 4.668 5.88 3.5 8 3.5s3.879 1.168 5.168 2.457A13 13 0 0 1 14.828 8q-.086.13-.195.288c-.335.48-.83 1.12-1.465 1.755C11.879 11.332 10.119 12.5 8 12.5s-3.879-1.168-5.168-2.457A13 13 0 0 1 1.172 8z"/><path d="M8 5.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5M4.5 8a3.5 3.5 0 1 1 7 0 3.5 3.5 0 0 1-7 0"/></svg>
+                    {% else %}
+                    <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" fill="currentColor" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.359 11.238C15.06 9.72 16 8 16 8s-3-5.5-8-5.5a7 7 0 0 0-2.79.588l.77.771A6 6 0 0 1 8 3.5c2.12 0 3.879 1.168 5.168 2.457A13 13 0 0 1 14.828 8q-.086.13-.195.288c-.335.48-.83 1.12-1.465 1.755q-.247.248-.517.486z"/><path d="M11.297 9.176a3.5 3.5 0 0 0-4.474-4.474l.823.823a2.5 2.5 0 0 1 2.829 2.829zm-2.943 1.299.822.822a3.5 3.5 0 0 1-4.474-4.474l.823.823a2.5 2.5 0 0 0 2.829 2.829"/><path d="M3.35 5.47q-.27.24-.518.487A13 13 0 0 0 1.172 8l.195.288c.335.48.83 1.12 1.465 1.755C4.121 11.332 5.881 12.5 8 12.5c.716 0 1.39-.133 2.02-.36l.77.772A7 7 0 0 1 8 13.5C3 13.5 0 8 0 8s.939-1.721 2.641-3.238l.708.709zm10.296 8.884-12-12 .708-.708 12 12z"/></svg>
+                    {% endif %}
+                  </button>
+                </form>
+                <button class="btn btn-sm btn-outline-brand js-view-ranking-history" type="button" data-bs-toggle="modal" data-bs-target="#rankingHistoryModal" data-history-url="/seo-reports/projects/{{ project.id }}/rankings/{{ t.id }}/history" title="View history" aria-label="View history">
+                  <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" fill="currentColor" viewBox="0 0 16 16" aria-hidden="true"><path d="M8.515 1.019A7 7 0 0 0 8 1V0a8 8 0 0 1 .589.022zm2.004.45a7 7 0 0 0-.985-.299l.219-.976q.576.129 1.126.342zm1.37.71a7 7 0 0 0-.439-.27l.493-.87a8 8 0 0 1 .979.654l-.615.789a7 7 0 0 0-.418-.302zm1.834 1.79a7 7 0 0 0-.653-.796l.724-.69q.406.429.747.91zm.744 1.352a7 7 0 0 0-.214-.468l.893-.45a8 8 0 0 1 .45 1.088l-.95.313a7 7 0 0 0-.179-.483m.53 2.507a7 7 0 0 0-.1-1.025l.985-.17q.1.58.116 1.17zm-.131 1.538q.05-.254.081-.51l.993.123a8 8 0 0 1-.23 1.155l-.964-.267q.069-.247.12-.501m-.952 2.379q.276-.436.486-.908l.914.405q-.24.54-.555 1.038zm-.964 1.205q.183-.183.35-.378l.758.653a8 8 0 0 1-.401.432z"/><path d="M8 1a7 7 0 1 0 4.95 11.95l.707.707A8.001 8.001 0 1 1 8 0z"/><path d="M7.5 3a.5.5 0 0 1 .5.5v5.21l3.248 1.856a.5.5 0 0 1-.496.868l-3.5-2A.5.5 0 0 1 7 9V3.5a.5.5 0 0 1 .5-.5"/></svg>
+                </button>
+                <button class="btn btn-sm btn-outline-secondary js-edit-ranking-target" type="button" data-bs-toggle="modal" data-bs-target="#rankingTargetModal" data-edit-action="/seo-reports/projects/{{ project.id }}/rankings/{{ t.id }}/edit" data-url="{{ t.url|e }}" data-keyword="{{ t.keyword|e }}" title="Edit" aria-label="Edit">
+                  <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" fill="currentColor" viewBox="0 0 16 16" aria-hidden="true"><path d="M12.146.146a.5.5 0 0 1 .708 0l3 3a.5.5 0 0 1 0 .708l-10 10a.5.5 0 0 1-.168.11l-5 2a.5.5 0 0 1-.65-.65l2-5a.5.5 0 0 1 .11-.168zM11.207 2.5 13.5 4.793 14.793 3.5 12.5 1.207zm1.586 3L10.5 3.207 4 9.707V10h.5a.5.5 0 0 1 .5.5v.5h.5a.5.5 0 0 1 .5.5v.5h.293zm-9.761 5.175-.106.106-1.528 3.821 3.821-1.528.106-.106A.5.5 0 0 1 5 12.5V12h-.5a.5.5 0 0 1-.5-.5V11h-.5a.5.5 0 0 1-.468-.325"/></svg>
+                </button>
+                <form method="post" action="/seo-reports/projects/{{ project.id }}/rankings/{{ t.id }}/delete" class="d-inline js-delete-ranking-target">{{ ui.csrf_field() }}<button class="btn btn-sm btn-outline-danger" type="submit" title="Delete" aria-label="Delete">
+                  <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" fill="currentColor" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 5.5A.5.5 0 0 1 6 6v6a.5.5 0 0 1-1 0V6a.5.5 0 0 1 .5-.5m2.5 0a.5.5 0 0 1 .5.5v6a.5.5 0 0 1-1 0V6a.5.5 0 0 1 .5-.5m3 .5a.5.5 0 0 0-1 0v6a.5.5 0 0 0 1 0z"/><path d="M14.5 3a1 1 0 0 1-1 1H13v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V4h-.5a1 1 0 0 1-1-1V2a1 1 0 0 1 1-1H6a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1h3.5a1 1 0 0 1 1 1zM4.118 4 4 4.059V13a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1V4.059L11.882 4zM2.5 3h11V2h-11z"/></svg>
+                </button></form>
               </div>
             </td>
           </tr>
           {% endfor %}
-          {% if not rows %}<tr><td colspan="7" class="p-4 hint">No ranking targets found. Import URL+Keyword or add a target.</td></tr>{% endif %}
+          {% if not rows %}<tr><td colspan="8" class="p-4 hint">No ranking targets found. Import URL+Keyword or add a target.</td></tr>{% endif %}
         </tbody>
       </table>
     </div>
@@ -104,8 +188,8 @@
   <form method="post" action="/seo-reports/projects/{{ project.id }}/rankings/import" enctype="multipart/form-data">{{ ui.csrf_field() }}
     <div class="modal-header"><h5 class="modal-title">Import Ranking Targets</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
     <div class="modal-body">
-      <p class="hint">CSV columns required: <code>url,keyword</code>. Existing URL+keyword will be reactivated/updated.</p>
-      <div class="mb-3"><label class="form-label" for="ranking_csv_file">CSV File</label><input class="form-control" id="ranking_csv_file" name="csv_file" type="file" accept=".csv,text/csv"></div>
+      <p class="hint">CSV/XLSX columns required: <code>url,keyword</code>. Duplicates (URL or keyword already in project) are skipped.</p>
+      <div class="mb-3"><label class="form-label" for="ranking_csv_file">CSV/XLSX File</label><input class="form-control" id="ranking_csv_file" name="csv_file" type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"></div>
       <div class="mb-0"><label class="form-label" for="ranking_csv_text">Or paste CSV</label><textarea class="form-control" id="ranking_csv_text" name="csv_text" rows="8" placeholder="url,keyword&#10;https://example.com/page-a,IT Company in Trichy"></textarea></div>
     </div>
     <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button><button type="submit" class="btn btn-brand">Import</button></div>
@@ -119,7 +203,7 @@
     <div class="modal-body">
       <div class="row g-2 mb-3">
         <div class="col-sm-4"><label class="form-label mb-1 small fw-semibold" for="ranking_checked_date">Checked Date</label><input class="form-control form-control-sm" id="ranking_checked_date" name="checked_date" type="date" value="{{ today }}" max="{{ today }}"></div>
-        <div class="col-sm-8"><div class="hint mb-0">Fill position/SERP page/status for targets you checked. Leave blank to skip.</div></div>
+        <div class="col-sm-8"><div class="hint mb-0">Fill Position (0-30) and SERP Page (0-10). Use 0 for not ranking. Future dates are not allowed.</div></div>
       </div>
       <div class="table-responsive border rounded">
         <table class="table table-sm align-middle mb-0"><thead class="table-light"><tr><th>URL</th><th>Keyword</th><th style="width:120px">Position</th><th style="width:120px">SERP Page</th></tr></thead>
@@ -128,9 +212,8 @@
           <tr>
             <td class="small"><a href="{{ t.url }}" target="_blank" rel="noopener">{{ t.url }}</a></td>
             <td class="small fw-semibold">{{ t.keyword }}</td>
-            <td><input class="form-control form-control-sm" type="number" min="0" max="10" name="position_{{ t.id }}" value="{{ lu.position if lu and lu.position is not none else 0 }}" placeholder="0"></td>
+            <td><input class="form-control form-control-sm" type="number" min="0" max="30" name="position_{{ t.id }}" value="{{ lu.position if lu and lu.position is not none else 0 }}" placeholder="0"></td>
             <td><input class="form-control form-control-sm" type="number" min="0" max="10" name="serp_page_{{ t.id }}" value="{{ lu.serp_page if lu and lu.serp_page is not none else 0 }}" placeholder="0"></td>
-
           </tr>
           {% endfor %}
           {% if not all_rows %}<tr><td colspan="4" class="p-3 hint">No targets yet. Import or add targets first.</td></tr>{% endif %}
@@ -140,7 +223,6 @@
     <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button><button type="submit" class="btn btn-brand">Save SERP Update</button></div>
   </form>
 </div></div></div>
-
 
 <!-- History Modal -->
 <div class="modal fade" id="rankingHistoryModal" tabindex="-1" aria-hidden="true"><div class="modal-dialog modal-lg modal-dialog-scrollable"><div class="modal-content">
@@ -154,5 +236,12 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="/static/js/seo-reports.js?v=48"></script>
+<script defer src="/static/js/seo-reports.js?v=60"></script>
 {% endblock %}
+
+
+
+
+
+
+

@@ -362,3 +362,453 @@
   dateInput.addEventListener('change', loadByDate);
   modal.addEventListener('show.bs.modal', function(){ setTimeout(loadByDate, 0); });
 })();
+
+
+(function () {
+  var btn = document.getElementById('copyRankingHistorySheetBtn');
+  var table = document.getElementById('rankingHistoryPivotTable');
+  if (!btn || !table) return;
+  btn.addEventListener('click', async function () {
+    var rows = Array.prototype.slice.call(table.querySelectorAll('tr'));
+    var lines = rows.map(function (row) {
+      return Array.prototype.slice.call(row.querySelectorAll('th,td')).map(function (cell) {
+        var txt = (cell.innerText || '').replace(/\t/g, ' ').replace(/\n/g, ' ').trim();
+        if (cell.colSpan && cell.colSpan > 1) {
+          // for colspan header, repeat or just include once with empty tabs
+          var parts = [txt];
+          for (var i=1;i<cell.colSpan;i++) parts.push('');
+          return parts.join('\t');
+        }
+        return txt;
+      }).join('\t');
+    });
+    var tsv = lines.join('\n');
+    var copied = false;
+    try { await navigator.clipboard.writeText(tsv); copied = true; }
+    catch (e) { var ta=document.createElement('textarea'); ta.value=tsv; document.body.appendChild(ta); ta.select(); try{copied=document.execCommand('copy');}catch(err){} document.body.removeChild(ta); }
+    var orig='Copy Google Sheet format'; btn.textContent = copied ? 'Copied!' : 'Copy failed'; setTimeout(function(){btn.textContent=orig;},2000);
+  });
+})();
+
+
+(function () {
+  document.querySelectorAll('form.js-auto-filter').forEach(function (form) {
+    var timer = null;
+    function submitNow() {
+      if (form.requestSubmit) form.requestSubmit(); else form.submit();
+    }
+    form.querySelectorAll('select, input[type="date"]').forEach(function (el) {
+      el.addEventListener('change', submitNow);
+    });
+    form.querySelectorAll('input[type="text"], input[type="search"], input:not([type])').forEach(function (el) {
+      el.addEventListener('input', function () {
+        clearTimeout(timer);
+        timer = setTimeout(submitNow, 350);
+      });
+    });
+  });
+})();
+
+
+(function () {
+  var token = document.querySelector('meta[name="csrf-token"]');
+  var csrf = token ? token.getAttribute('content') : '';
+  function applyStatusClass(sel, status) {
+    sel.classList.remove('bg-success','bg-warning','bg-danger','text-white','text-dark');
+    sel.style.removeProperty('background-color');
+    sel.style.removeProperty('color');
+    var bg='#dc3545', fg='#fff', cls=['bg-danger','text-white'];
+    if (status === 'ranked') { bg='#198754'; fg='#fff'; cls=['bg-success','text-white']; }
+    else if (status === 'optimized') { bg='#ffc107'; fg='#212529'; cls=['bg-warning','text-dark']; }
+    cls.forEach(function(c){ sel.classList.add(c); });
+    sel.style.setProperty('background-color', bg, 'important');
+    sel.style.setProperty('color', fg, 'important');
+  }
+  async function saveStatus(sel) {
+    var row = sel.closest('tr');
+    var msg = row ? row.querySelector('.js-status-msg') : null;
+    var dateInput = row ? row.querySelector('.js-status-updated-input') : null;
+    if(msg) msg.textContent = 'Saving...';
+    try {
+      var fd = new FormData();
+      fd.append('status', sel.value);
+      fd.append('csrf_token', csrf);
+      if (dateInput && dateInput.value) fd.append('status_updated', dateInput.value);
+      var res = await fetch(sel.getAttribute('data-url'), {method:'POST', body: fd});
+      var data = await res.json();
+      if (data.ok) {
+        applyStatusClass(sel, data.status);
+        if(msg) msg.textContent = 'Saved';
+      } else {
+        if(msg) msg.textContent = data.error || 'Error';
+      }
+      setTimeout(function(){ if(msg) msg.textContent=''; }, 1500);
+    } catch(e) { if(msg) msg.textContent = 'Error'; }
+  }
+  document.querySelectorAll('.js-not-ranking-status').forEach(function(sel){
+    applyStatusClass(sel, sel.value);
+    sel.addEventListener('change', function(){ applyStatusClass(sel, sel.value); saveStatus(sel); });
+    var row = sel.closest('tr');
+    var dateInput = row ? row.querySelector('.js-status-updated-input') : null;
+    if (dateInput) dateInput.addEventListener('change', function(){ saveStatus(sel); });
+  });
+
+  var copyBtn = document.getElementById('copyNotRankingSheetBtn');
+  var table = document.getElementById('notRankingTable');
+  if (copyBtn && table) {
+    copyBtn.addEventListener('click', async function(){
+      var rows = Array.prototype.slice.call(table.querySelectorAll('tr')).map(function(row){
+        var cells = Array.prototype.slice.call(row.querySelectorAll('th,td'));
+        var last = cells[cells.length - 1];
+        if (last && /action/i.test((last.innerText||'').trim())) cells = cells.slice(0, -1);
+        return cells.map(function(cell){
+          var sel = cell.querySelector('select');
+          var inp = cell.querySelector('input');
+          var txt = sel ? (sel.options[sel.selectedIndex] ? sel.options[sel.selectedIndex].text : sel.value) : (inp ? inp.value : (cell.innerText || ''));
+          return txt.replace(/\t/g,' ').replace(/\n/g,' ').trim();
+        }).join('\t');
+      });
+      var tsv = rows.join('\n');
+      var copied = false;
+      try { await navigator.clipboard.writeText(tsv); copied = true; }
+      catch(e) { var ta=document.createElement('textarea'); ta.value=tsv; document.body.appendChild(ta); ta.select(); try{copied=document.execCommand('copy');}catch(err){} document.body.removeChild(ta); }
+      var orig='Copy Google Sheet format'; copyBtn.textContent = copied ? 'Copied!' : 'Copy failed'; setTimeout(function(){copyBtn.textContent=orig;},2000);
+    });
+  }
+})();
+
+// SERP check select-all (ranking tracking page)
+(function(){
+  var all = document.getElementById('selectAllRankTargets');
+  if(!all) return;
+  all.addEventListener('change', function(){
+    document.querySelectorAll('.js-rank-target-check').forEach(function(cb){ cb.checked = all.checked; });
+  });
+})();
+
+
+// Serper location autosuggest (ranking tracking page)
+(function(){
+  var input = document.getElementById('serperLocationSuggestions') ? document.getElementById('serper_location') : null;
+  var box = document.getElementById('serperLocationSuggestions');
+  if(!input || !box) return;
+  var timer = null;
+  function hide(){ box.classList.add('d-none'); box.innerHTML=''; }
+  function show(items){
+    box.innerHTML='';
+    if(!items || !items.length){ hide(); return; }
+    items.forEach(function(it){
+      var name = (it && it.name) ? String(it.name) : '';
+      if(!name) return;
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'list-group-item list-group-item-action py-1 px-2 small';
+      btn.textContent = name;
+      btn.addEventListener('click', function(){ input.value = name; hide(); });
+      box.appendChild(btn);
+    });
+    if(box.children.length) box.classList.remove('d-none'); else hide();
+  }
+  input.addEventListener('input', function(){
+    var q = (input.value || '').trim();
+    if(timer) clearTimeout(timer);
+    if(q.length < 2){ hide(); return; }
+    timer = setTimeout(function(){
+      fetch('/seo-reports/serper/locations?q=' + encodeURIComponent(q), {credentials:'same-origin'})
+        .then(function(r){ return r.ok ? r.json() : {locations:[]}; })
+        .then(function(data){ show((data && data.locations) ? data.locations : []); })
+        .catch(function(){ hide(); });
+    }, 220);
+  });
+  document.addEventListener('click', function(e){
+    if(e.target === input || box.contains(e.target)) return;
+    hide();
+  });
+  input.addEventListener('keydown', function(e){ if(e.key === 'Escape') hide(); });
+})();
+
+
+// Serper check async job (ranking tracking page)
+(function(){
+  var form = document.getElementById('serperCheckForm');
+  var statusEl = document.getElementById('serperJobStatus');
+  var actionsEl = document.getElementById('serperJobActions');
+  var cancelBtn = document.getElementById('serperCancelBtn');
+  if(!form || !statusEl) return;
+  var currentJob = null;
+  var pollTimer = null;
+
+  function setStatus(msg, cls){
+    statusEl.className = 'mt-2 small ' + (cls || 'text-muted');
+    statusEl.textContent = msg;
+    statusEl.classList.remove('d-none');
+  }
+  function setRunning(running){
+    var btn = form.querySelector('button[type="submit"]');
+    if(btn) btn.disabled = running;
+    if(actionsEl) actionsEl.classList.toggle('d-none', !running);
+  }
+  function stopPoll(){ if(pollTimer){ clearInterval(pollTimer); pollTimer=null; } }
+
+  async function poll(jobId){
+    try{
+      var r = await fetch('/seo-reports/serper-jobs/' + encodeURIComponent(jobId), {credentials:'same-origin'});
+      var data = await r.json();
+      if(!data.ok){ setStatus(data.error || 'Job status error', 'text-danger'); setRunning(false); stopPoll(); return; }
+      var msg = (data.message || data.status || '') + ' [' + (data.processed||0) + '/' + (data.total||0) + ']';
+      if(data.current_keyword) msg += ' - ' + data.current_keyword;
+      msg += ' | credits used: ' + (data.credits_used||0);
+      if(data.balance !== null && data.balance !== undefined) msg += ' | remaining: ' + data.balance;
+      if(data.errors) msg += ' | errors: ' + data.errors;
+      setStatus(msg, data.status === 'error' ? 'text-danger' : (data.status === 'cancelled' ? 'text-warning' : 'text-info'));
+      if(data.finished){
+        setRunning(false); stopPoll(); currentJob = null;
+        if(data.status === 'done' || data.status === 'cancelled'){
+          setStatus((data.message || msg) + ' Refresh page to see updated rankings.', data.status === 'done' ? 'text-success' : 'text-warning');
+        }
+      }
+    }catch(e){ /* keep polling */ }
+  }
+
+  form.addEventListener('submit', async function(e){
+    e.preventDefault();
+    if(currentJob) return;
+    stopPoll();
+    setStatus('Starting SERP check...', 'text-info');
+    setRunning(true);
+    try{
+      var fd = new FormData(form);
+      var r = await fetch(form.action, {method:'POST', body: fd, credentials:'same-origin'});
+      var data = await r.json();
+      if(!data.ok){ setStatus(data.error || 'Failed to start check', 'text-danger'); setRunning(false); return; }
+      currentJob = data.job_id;
+      setStatus('Job started. 0/' + (data.total||0), 'text-info');
+      poll(currentJob);
+      pollTimer = setInterval(function(){ if(currentJob) poll(currentJob); }, 2500);
+    }catch(err){
+      setStatus('Failed to start SERP check.', 'text-danger'); setRunning(false);
+    }
+  });
+
+  if(cancelBtn){
+    cancelBtn.addEventListener('click', async function(){
+      if(!currentJob) return;
+      cancelBtn.disabled = true;
+      try{
+        var fd = new FormData();
+        var csrf = form.querySelector('input[name="csrf_token"]');
+        if(csrf) fd.append('csrf_token', csrf.value);
+        await fetch('/seo-reports/serper-jobs/' + encodeURIComponent(currentJob) + '/cancel', {method:'POST', body: fd, credentials:'same-origin'});
+        setStatus('Cancel requested...', 'text-warning');
+      }catch(e){}
+      cancelBtn.disabled = false;
+    });
+  }
+})();
+
+
+// SEO Report Projects - add/edit modal
+(function () {
+  var modal = document.getElementById('projectModal');
+  var form = document.getElementById('projectForm');
+  if (!modal || !form) return;
+  var title = document.getElementById('projectModalLabel');
+  var nameInput = document.getElementById('name');
+  var websiteInput = document.getElementById('website_url');
+  var teamInput = document.getElementById('team_member_id');
+  var startInput = document.getElementById('start_date');
+  var endInput = document.getElementById('end_date');
+
+  modal.addEventListener('show.bs.modal', function (e) {
+    var btn = e.relatedTarget;
+    if (!btn) return;
+    var mode = btn.getAttribute('data-mode') || 'add';
+    if (mode === 'edit') {
+      var row = btn.closest('tr');
+      if (title) title.textContent = 'Edit Project';
+      form.action = (row && row.getAttribute('data-edit-action')) || '/seo-reports/projects/new';
+      if (nameInput) nameInput.value = (row && row.getAttribute('data-name')) || '';
+      if (websiteInput) websiteInput.value = (row && row.getAttribute('data-website')) || '';
+      if (teamInput) teamInput.value = (row && row.getAttribute('data-team-member-id')) || '';
+      if (startInput) startInput.value = (row && row.getAttribute('data-start-date')) || '';
+      if (endInput) endInput.value = (row && row.getAttribute('data-end-date')) || '';
+    } else {
+      if (title) title.textContent = 'Add Project';
+      form.action = '/seo-reports/projects/new';
+      if (form.reset) form.reset();
+      if (teamInput) teamInput.value = '';
+    }
+  });
+})();
+
+// SEO Report Projects - delete modal
+(function () {
+  var modal = document.getElementById('deleteProjectModal');
+  var form = document.getElementById('deleteProjectForm');
+  if (!modal || !form) return;
+  var nameEl = document.getElementById('deleteProjectName');
+  modal.addEventListener('show.bs.modal', function (e) {
+    var btn = e.relatedTarget;
+    if (!btn) return;
+    form.action = btn.getAttribute('data-action') || '';
+    if (nameEl) nameEl.textContent = btn.getAttribute('data-name') || 'this project';
+  });
+})();
+
+// SEO Report Team Members - add/edit modal
+(function () {
+  var modal = document.getElementById('teamMemberModal');
+  var form = document.getElementById('teamMemberForm');
+  if (!modal || !form) return;
+  var title = document.getElementById('teamMemberModalLabel');
+  var nameInput = document.getElementById('member_name');
+  var statusInput = document.getElementById('member_status');
+  var leaveDateInput = document.getElementById('member_leave_date');
+  var extra = document.getElementById('memberExtraFields');
+
+  modal.addEventListener('show.bs.modal', function (e) {
+    var btn = e.relatedTarget;
+    if (!btn) return;
+    var mode = btn.getAttribute('data-mode') || 'add';
+    if (mode === 'edit') {
+      var row = btn.closest('tr');
+      if (title) title.textContent = 'Edit Team Member';
+      form.action = (row && row.getAttribute('data-edit-action')) || '/seo-reports/team-members/new';
+      if (nameInput) nameInput.value = (row && row.getAttribute('data-name')) || '';
+      if (statusInput) statusInput.value = (row && row.getAttribute('data-status')) || 'active';
+      if (leaveDateInput) leaveDateInput.value = (row && row.getAttribute('data-leave-date')) || '';
+      if (extra) extra.classList.remove('d-none');
+    } else {
+      if (title) title.textContent = 'Add Team Member';
+      form.action = '/seo-reports/team-members/new';
+      if (form.reset) form.reset();
+      if (statusInput) statusInput.value = 'active';
+      if (extra) extra.classList.add('d-none');
+    }
+  });
+})();
+
+// SEO Report Team Members - delete modal
+(function () {
+  var modal = document.getElementById('deleteMemberModal');
+  var form = document.getElementById('deleteMemberForm');
+  if (!modal || !form) return;
+  var nameEl = document.getElementById('deleteMemberName');
+  modal.addEventListener('show.bs.modal', function (e) {
+    var btn = e.relatedTarget;
+    if (!btn) return;
+    form.action = btn.getAttribute('data-action') || '';
+    if (nameEl) nameEl.textContent = btn.getAttribute('data-name') || 'this team member';
+  });
+})();
+
+// Team member leave modal - custom status toggle
+(function () {
+  var sel = document.getElementById('leave_status_select');
+  var wrap = document.getElementById('leaveCustomWrap');
+  if (!sel || !wrap) return;
+  function toggle() { wrap.classList.toggle('d-none', sel.value !== 'custom'); }
+  sel.addEventListener('change', toggle);
+  toggle();
+})();
+
+
+// Ranking target history modal
+(function () {
+  var modal = document.getElementById('rankingHistoryModal');
+  if (!modal) return;
+  var title = document.getElementById('rankingHistoryTitle');
+  var meta = document.getElementById('rankingHistoryMeta');
+  var body = document.getElementById('rankingHistoryBody');
+  modal.addEventListener('show.bs.modal', function (e) {
+    var btn = e.relatedTarget;
+    if (!btn) return;
+    var url = btn.getAttribute('data-history-url');
+    if (title) title.textContent = 'Ranking History';
+    if (meta) meta.textContent = 'Loading...';
+    if (body) body.innerHTML = '<tr><td colspan="4" class="p-3 hint">Loading...</td></tr>';
+    if (!url) return;
+    fetch(url, {credentials: 'same-origin'})
+      .then(function (r) { return r.json(); })
+      .then(function (data) {
+        if (!data.ok) {
+          if (meta) meta.textContent = data.error || 'Failed to load history.';
+          if (body) body.innerHTML = '<tr><td colspan="4" class="p-3 text-danger">Failed to load history.</td></tr>';
+          return;
+        }
+        var tgt = data.target || {};
+        if (title) title.textContent = 'Ranking History: ' + (tgt.keyword || '');
+        if (meta) meta.textContent = tgt.url || '';
+        var updates = data.updates || [];
+        if (!updates.length) {
+          if (body) body.innerHTML = '<tr><td colspan="4" class="p-3 hint">No history yet.</td></tr>';
+          return;
+        }
+        var html = '';
+        updates.forEach(function (u) {
+          var pos = (u.position !== null && u.position !== undefined && u.position !== 0) ? u.position : null;
+          var sp = (u.serp_page !== null && u.serp_page !== undefined && u.serp_page !== 0) ? u.serp_page : null;
+          var posCell = pos !== null ? String(pos) : '-';
+          var spCell = sp !== null ? String(sp) : '-';
+          var diff = u.diff;
+          var changeCell = '<span class="text-muted">-</span>';
+          if (diff !== null && diff !== undefined) {
+            if (diff > 0) changeCell = '<span class="badge text-bg-success">▲ ' + diff + '</span>';
+            else if (diff < 0) changeCell = '<span class="badge text-bg-danger">▼ ' + Math.abs(diff) + '</span>';
+            else changeCell = '<span class="badge text-bg-secondary">No Change</span>';
+            if (u.prev !== null && u.prev !== undefined) changeCell += '<div class="small text-muted">' + u.prev + ' → ' + (pos !== null ? pos : 'NR') + '</div>';
+          }
+          html += '<tr><td>' + (u.date || '-') + '</td><td>' + posCell + '</td><td>' + spCell + '</td><td>' + changeCell + '</td></tr>';
+        });
+        if (body) body.innerHTML = html;
+      })
+      .catch(function () {
+        if (meta) meta.textContent = 'Failed to load history.';
+        if (body) body.innerHTML = '<tr><td colspan="4" class="p-3 text-danger">Failed to load history.</td></tr>';
+      });
+  });
+})();
+
+
+// SEO Projects table search
+(function () {
+  var search = document.getElementById('projectSearch');
+  var rows = Array.prototype.slice.call(document.querySelectorAll('tr.project-row'));
+  var noResults = document.getElementById('noProjectResults');
+  if (!search || !rows.length) return;
+  function apply() {
+    var q = (search.value || '').toLowerCase().trim();
+    var shown = 0;
+    rows.forEach(function (row) {
+      var name = (row.getAttribute('data-name') || '').toLowerCase();
+      var website = (row.getAttribute('data-website') || '').toLowerCase();
+      var status = (row.getAttribute('data-status') || '').toLowerCase();
+      var match = !q || name.indexOf(q) !== -1 || website.indexOf(q) !== -1 || status.indexOf(q) !== -1;
+      row.classList.toggle('d-none', !match);
+      if (match) shown++;
+    });
+    if (noResults) noResults.classList.toggle('d-none', shown !== 0);
+  }
+  search.addEventListener('input', apply);
+})();
+
+// Team Members table search
+(function () {
+  var search = document.getElementById('memberSearch');
+  var rows = Array.prototype.slice.call(document.querySelectorAll('tr.member-row'));
+  var noResults = document.getElementById('noMemberResults');
+  if (!search || !rows.length) return;
+  function apply() {
+    var q = (search.value || '').toLowerCase().trim();
+    var shown = 0;
+    rows.forEach(function (row) {
+      var name = (row.getAttribute('data-name') || '').toLowerCase();
+      var status = (row.getAttribute('data-status') || '').toLowerCase();
+      var match = !q || name.indexOf(q) !== -1 || status.indexOf(q) !== -1;
+      row.classList.toggle('d-none', !match);
+      if (match) shown++;
+    });
+    if (noResults) noResults.classList.toggle('d-none', shown !== 0);
+  }
+  search.addEventListener('input', apply);
+})();

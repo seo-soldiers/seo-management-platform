@@ -29,6 +29,7 @@ from .routes import (
     coverage,
     crawler,
     dashboard,
+    gsc as gsc_routes,
     help as help_routes,
     history,
     imports,
@@ -41,6 +42,7 @@ from .routes import (
     scorecard,
     search,
     seo_reports,
+    master_links,
     settings as settings_routes,
     submissions,
     trash as trash_routes,
@@ -134,6 +136,7 @@ def create_app() -> FastAPI:
     app.include_router(rechecks.router, dependencies=csrf, tags=["rechecks"])
     app.include_router(coverage.router, dependencies=csrf, tags=["coverage"])
     app.include_router(seo_reports.router, dependencies=csrf, tags=["seo-reports"])
+    app.include_router(master_links.router, dependencies=csrf, tags=["master-links"])
     app.include_router(payouts.router, dependencies=csrf, tags=["payments"])
     app.include_router(users.router, dependencies=csrf, tags=["users"])
     app.include_router(help_routes.router, dependencies=csrf, tags=["help"])
@@ -146,6 +149,7 @@ def create_app() -> FastAPI:
     app.include_router(history.router, dependencies=guard, tags=["history"])
     app.include_router(reports.router, dependencies=guard, tags=["reports"])
     app.include_router(scorecard.router, dependencies=guard, tags=["scorecard"])
+    app.include_router(gsc_routes.router, dependencies=guard, tags=["gsc"])
     app.include_router(search.router, dependencies=csrf, tags=["search"])
     app.include_router(imports.router, dependencies=guard, tags=["imports"])
     app.include_router(settings_routes.router, dependencies=guard, tags=["settings"])

@@ -5,14 +5,6 @@
 {% endblock %}
 
 {% block content %}
-<div class="stat-grid" style="grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; margin-bottom: 16px;">
-  <div class="stat"><div class="label">Placements</div><div class="value">{{ counts.total }}</div><div class="meta">In current filter</div></div>
-  <div class="stat is-success"><div class="label">Verified</div><div class="value">{{ counts.verified }}</div><div class="meta">Includes nofollow/sponsored/UGC</div></div>
-  <div class="stat is-danger"><div class="label">Missing</div><div class="value">{{ counts.missing }}</div><div class="meta">Confirmed problems</div></div>
-  <div class="stat is-warning"><div class="label">Attention</div><div class="value">{{ counts.attention }}</div><div class="meta">Needs review</div></div>
-  <div class="stat is-info"><div class="label">Needs source</div><div class="value">{{ counts.missing_source }}</div><div class="meta">Source URL missing</div></div>
-</div>
-
 <div class="filter-bar">
   <form method="get" action="/backlink-checker" data-filter-form>
     {{ ui.project_select(projects, selected_project_id) }}
@@ -46,6 +38,13 @@
 
 <!-- filter:fragment:start -->
 <div data-filter-results aria-live="polite">
+  <div class="stat-grid stat-grid-compact">
+    <div class="stat"><div class="label">Placements</div><div class="value">{{ counts.total }}</div><div class="meta">In current filter</div></div>
+    <div class="stat is-success"><div class="label">Verified</div><div class="value">{{ counts.verified }}</div><div class="meta">Includes nofollow/sponsored/UGC</div></div>
+    <div class="stat is-danger"><div class="label">Missing</div><div class="value">{{ counts.missing }}</div><div class="meta">Confirmed problems</div></div>
+    <div class="stat is-warning"><div class="label">Attention</div><div class="value">{{ counts.attention }}</div><div class="meta">Needs review</div></div>
+    <div class="stat is-info"><div class="label">Needs source</div><div class="value">{{ counts.missing_source }}</div><div class="meta">Source URL missing</div></div>
+  </div>
   <div class="card mb-3">
     <div class="card-header">
       Placements
@@ -55,12 +54,12 @@
       <table class="table table-hover table-full mb-0">
         <thead>
           <tr>
-            <th style="min-width:220px">Target</th>
-            <th style="min-width:220px">Source</th>
-            <th style="min-width:160px">Expected anchor</th>
-            <th style="min-width:160px">Actual anchor</th>
-            <th style="min-width:150px">Status</th>
-            <th class="text-end" style="min-width:140px">Checked</th>
+            <th class="col-url">Target</th>
+            <th class="col-url">Source</th>
+            <th class="col-anchor">Expected anchor</th>
+            <th class="col-anchor">Actual anchor</th>
+            <th class="col-status">Status</th>
+            <th class="col-date text-end">Checked</th>
           </tr>
         </thead>
         <tbody>
@@ -170,3 +169,4 @@
   </div>
 </div>
 {% endblock %}
+

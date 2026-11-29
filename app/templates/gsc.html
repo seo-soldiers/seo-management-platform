@@ -1,0 +1,183 @@
+{% extends "base.html" %}
+{% import "macros.html" as ui with context %}
+{% block content %}
+<div class="d-flex flex-wrap gap-2 justify-content-between align-items-end mb-3">
+  <div>
+    <h1 class="h4 mb-1">Google Search Console</h1>
+    <div class="hint">Performance data for the mapped GSC property. Pick a project, choose a date range, and fetch Search Analytics.</div>
+  </div>
+  <div class="d-flex gap-2 align-items-end">
+    <div>
+      <label class="form-label mb-1" for="gsc-project-select">Project</label>
+      <select class="form-select form-select-sm" id="gsc-project-select" data-project-switcher>
+        {% for p in projects %}
+        <option value="{{ p.id }}" {{ 'selected' if selected_project and p.id == selected_project.id }}>{{ p.name }}</option>
+        {% endfor %}
+        {% if not projects %}
+        <option value="">No projects</option>
+        {% endif %}
+      </select>
+    </div>
+  </div>
+</div>
+
+{% if not gsc.configured %}
+  <div class="alert alert-warning">Add <code>GSC_CLIENT_ID</code>/<code>GSC_CLIENT_SECRET</code> in <code>.env</code> and restart the server.</div>
+{% elif not gsc.connected %}
+  <div class="alert alert-warning">Google Search Console is not connected. Go to <a href="/settings">Settings</a> and connect it first.</div>
+{% endif %}
+{% if gsc.error %}
+  <div class="alert alert-warning">GSC: {{ gsc.error }}</div>
+{% endif %}
+
+{% if selected_project %}
+<div class="card mb-3">
+  <div class="card-body">
+    <form method="post" action="/gsc/property" class="row g-2 align-items-end">
+      {{ ui.csrf_field() }}
+      <input type="hidden" name="project_id" value="{{ selected_project.id }}">
+      <div class="col-md-7">
+        <label class="form-label mb-1" for="gsc_property">GSC property for {{ selected_project.name }}</label>
+        <input class="form-control form-control-sm" id="gsc_property" name="gsc_property" list="gsc-sites" value="{{ selected_project.gsc_property or '' }}" placeholder="sc-domain:example.com or https://example.com/">
+        <datalist id="gsc-sites">
+          {% for site in gsc.sites %}
+          <option value="{{ site.siteUrl }}">{{ site.permissionLevel }}</option>
+          {% endfor %}
+        </datalist>
+      </div>
+      <div class="col-md-3">
+        <div class="hint">Mapped property: <span class="mono">{{ selected_project.gsc_property or 'not set' }}</span></div>
+      </div>
+      <div class="col-md-2 d-grid">
+        <button class="btn btn-sm btn-outline-brand" type="submit">Save property</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="card mb-3">
+  <div class="card-body">
+    <form method="post" action="/gsc/analytics" id="gsc-analytics-form">
+      {{ ui.csrf_field() }}
+      <input type="hidden" name="project_id" value="{{ selected_project.id }}">
+      <input type="hidden" name="preset" value="{{ preset }}">
+
+      <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
+        <div class="btn-group btn-group-sm" role="group" aria-label="Date presets">
+          {% for key, val in presets.items() %}
+          <button type="submit" name="preset" value="{{ key }}" data-gsc-preset="{{ key }}" class="btn {{ 'btn-brand' if preset == key else 'btn-outline-brand' }}">{{ val[0] }}</button>
+          {% endfor %}
+          <button type="submit" name="preset" value="custom" data-gsc-preset="custom" class="btn {{ 'btn-brand' if preset == 'custom' else 'btn-outline-brand' }}">Custom</button>
+        </div>
+        <div class="d-flex gap-2 align-items-center ms-auto">
+          <label class="hint mb-0" for="start_date">From</label>
+          <input class="form-control form-control-sm" style="width:auto" type="date" id="start_date" name="start_date" value="{{ start_date }}">
+          <label class="hint mb-0" for="end_date">To</label>
+          <input class="form-control form-control-sm" style="width:auto" type="date" id="end_date" name="end_date" value="{{ end_date }}">
+        </div>
+      </div>
+
+      <div class="row g-3 mb-3">
+        <div class="col-6 col-md-3">
+          <button type="button" class="gsc-metric-card" data-gsc-metric="0" aria-pressed="true">
+            <div class="gsc-metric-label"><span class="gsc-dot" style="background:#4285f4"></span>Total clicks</div>
+            <div class="gsc-metric-value">{{ totals.clicks|int }}</div>
+          </button>
+        </div>
+        <div class="col-6 col-md-3">
+          <button type="button" class="gsc-metric-card" data-gsc-metric="1" aria-pressed="true">
+            <div class="gsc-metric-label"><span class="gsc-dot" style="background:#7c4dff"></span>Total impressions</div>
+            <div class="gsc-metric-value">{{ totals.impressions|int }}</div>
+          </button>
+        </div>
+        <div class="col-6 col-md-3">
+          <button type="button" class="gsc-metric-card gsc-metric-off" data-gsc-metric="2" aria-pressed="false">
+            <div class="gsc-metric-label"><span class="gsc-dot" style="background:#0f9d58"></span>Average CTR</div>
+            <div class="gsc-metric-value">{{ '%.2f%%'|format((totals.ctr or 0) * 100) }}</div>
+          </button>
+        </div>
+        <div class="col-6 col-md-3">
+          <button type="button" class="gsc-metric-card gsc-metric-off" data-gsc-metric="3" aria-pressed="false">
+            <div class="gsc-metric-label"><span class="gsc-dot" style="background:#f4b400"></span>Average position</div>
+            <div class="gsc-metric-value">{{ '%.1f'|format(totals.position or 0) }}</div>
+          </button>
+        </div>
+      </div>
+
+      <div class="gsc-chart-wrap mb-3">
+        <canvas id="gsc-chart" aria-label="Search Analytics chart"></canvas>
+        <script type="application/json" id="gsc-chart-data">{{ chart_rows|tojson }}</script>
+      </div>
+
+      <div class="d-flex flex-wrap gap-2 align-items-end">
+        <div>
+          <label class="form-label mb-1" for="dimension">Dimension</label>
+          <select class="form-select form-select-sm" id="dimension" name="dimension">
+            {% for d in ['query','page','country','device'] %}
+            <option value="{{ d }}" {{ 'selected' if analytics_dimension == d }}>{{ d|title }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div>
+          <label class="form-label mb-1" for="mode">Filter</label>
+          <select class="form-select form-select-sm" id="mode" name="mode">
+            <option value="top" {{ 'selected' if analytics_mode == 'top' }}>Top rows</option>
+            <option value="targets" {{ 'selected' if analytics_mode == 'targets' }}>Project target pages only</option>
+          </select>
+        </div>
+        <div>
+          <label class="form-label mb-1" for="row_limit">Rows</label>
+          <input class="form-control form-control-sm" style="width:90px" type="number" min="1" max="500" id="row_limit" name="row_limit" value="25">
+        </div>
+        <div class="ms-auto d-flex gap-2">
+          <button class="btn btn-sm btn-outline-brand" type="submit" formaction="/gsc/sync" {{ 'disabled' if not gsc.connected }}>Sync to DB</button>
+          <button class="btn btn-sm btn-brand" type="submit" {{ 'disabled' if not gsc.connected }}>Fetch data</button>
+        </div>
+      </div>
+      <div class="hint mt-2">GSC data may be delayed. "Last 24 hours" uses the most recent available days. "Project target pages only" filters by target URLs saved in this project ({{ target_urls|length }}). Stored snapshots: {{ stored.rows }} row(s){% if stored.last_pulled_at %}, last synced {{ stored.last_pulled_at|dt }}{% endif %}{% if stored.last_date %}, latest date {{ stored.last_date }}{% endif %}. Sync stores daily query/page/country/device rows (last 3 days refreshed).</div>
+    </form>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-header">
+    {{ analytics_dimension|title }} performance
+    <span class="hint">{{ start_date }} to {{ end_date }}</span>
+  </div>
+  <div class="table-wrap">
+    <table class="table mb-0">
+      <thead>
+        <tr>
+          <th>{{ analytics_dimension|title }}</th>
+          <th class="text-end">Clicks</th>
+          <th class="text-end">Impressions</th>
+          <th class="text-end">CTR</th>
+          <th class="text-end">Position</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in analytics_rows %}
+        {% set key = row[analytics_dimension] or (row.keys[0] if row.keys else '—') %}
+        <tr>
+          <td class="url-cell"><span class="url" title="{{ key }}">{{ key|truncate_url(72) }}</span></td>
+          <td class="text-end">{{ row.clicks|int }}</td>
+          <td class="text-end">{{ row.impressions|int }}</td>
+          <td class="text-end">{{ '%.2f%%'|format((row.ctr or 0) * 100) }}</td>
+          <td class="text-end">{{ '%.1f'|format(row.position or 0) }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="5"><div class="hint p-3">No data fetched yet. Select a date range and click <strong>Fetch data</strong>.</div></td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% else %}
+  <div class="card"><div class="card-body hint">No projects found. Create a project first.</div></div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script defer src="/static/js/gsc.js"></script>
+{% endblock %}
+

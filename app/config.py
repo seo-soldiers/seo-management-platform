@@ -78,9 +78,22 @@ class Settings(BaseSettings):
         "text/html,application/xhtml+xml,text/plain,application/xml,"
         "text/xml,application/json"
     )
+    # Optional JS render fallback for 200 HTML pages where static HTML finds no link.
+    # Never bypasses CAPTCHA/bot challenges; used only when no challenge is detected.
+    verification_js_fallback: bool = False
+    verification_js_fallback_timeout_seconds: int = 20
+
+    # ------------------------------------------------------------- GSC / Google
+    gsc_client_id: str = ""
+    gsc_client_secret: str = ""
+    google_maps_api_key: str = ""
+
+    # ------------------------------------------------------------- SERP / Serper
+    serper_api_key: str = ""
+    gsc_redirect_uri: str = "http://127.0.0.1:8000/settings/gsc/callback"
 
     # ---------------------------------------------------------------- crawler
-    crawl_max_pages: int = 500
+    crawl_max_pages: int = 2000
     crawl_max_depth: int = 5
     crawl_max_runtime_seconds: int = 900
     crawl_external_check_limit: int = 100

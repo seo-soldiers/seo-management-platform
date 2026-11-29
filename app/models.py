@@ -62,6 +62,7 @@ class Project(TimestampMixin, Base):
     name: Mapped[str] = mapped_column(String(200), nullable=False, unique=True)
     slug: Mapped[str] = mapped_column(String(220), nullable=False, unique=True, index=True)
     website_url: Mapped[str | None] = mapped_column(String(2048))
+    gsc_property: Mapped[str | None] = mapped_column(String(500))
     notes: Mapped[str | None] = mapped_column(Text)
     is_archived: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, index=True)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
@@ -727,6 +728,51 @@ class ApplicationSetting(TimestampMixin, Base):
     value: Mapped[str | None] = mapped_column(Text)
 
 
+class GscPerformanceRow(TimestampMixin, Base):
+    """Daily Search Console performance snapshot row.
+
+    Stored idempotently by (project, property, date, query, page, country, device)
+    so scheduled syncs can refresh recent days without duplicates.
+    """
+
+    __tablename__ = "gsc_performance_rows"
+    __table_args__ = (
+        UniqueConstraint(
+            "project_id",
+            "property_url",
+            "date",
+            "query",
+            "page",
+            "country",
+            "device",
+            name="uq_gsc_perf_row",
+        ),
+        Index("ix_gsc_perf_project_date", "project_id", "date"),
+        Index("ix_gsc_perf_property_date", "property_url", "date"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    project_id: Mapped[int] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    property_url: Mapped[str] = mapped_column(String(500), nullable=False)
+    date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    query: Mapped[str] = mapped_column(String(1000), default="", nullable=False)
+    page: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    country: Mapped[str] = mapped_column(String(10), default="", nullable=False)
+    device: Mapped[str] = mapped_column(String(20), default="", nullable=False)
+    clicks: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    impressions: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    ctr: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    position: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    data_state: Mapped[str] = mapped_column(String(20), default="final", nullable=False)
+    pulled_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+
+    project: Mapped["Project"] = relationship()
+
+
 class RolePermission(TimestampMixin, Base):
     """A per-role feature toggle managed by an administrator.
 
@@ -1100,6 +1146,7 @@ class SeoReportRankingTarget(TimestampMixin, Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     project_id: Mapped[int] = mapped_column(ForeignKey("seo_report_projects.id", ondelete="CASCADE"), nullable=False, index=True)
+    page_name: Mapped[str | None] = mapped_column(String(500))
     url: Mapped[str] = mapped_column(String(2048), nullable=False)
     keyword: Mapped[str] = mapped_column(String(500), nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
@@ -1121,5 +1168,49 @@ class SeoReportRankingUpdate(TimestampMixin, Base):
     serp_page: Mapped[int | None] = mapped_column(Integer)
     status: Mapped[str] = mapped_column(String(30), default="not_ranking", nullable=False)
     note: Mapped[str | None] = mapped_column(String(500))
+    status_date: Mapped[date | None] = mapped_column(Date, nullable=True)
 
     target: Mapped["SeoReportRankingTarget"] = relationship(back_populates="updates")
+
+
+class MasterLink(TimestampMixin, Base):
+    __tablename__ = "master_links"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    title: Mapped[str] = mapped_column(String(500), nullable=False, default="")
+    url: Mapped[str] = mapped_column(Text, nullable=False)
+    category: Mapped[str] = mapped_column(String(120), nullable=False, default="General", index=True)
+    login_details: Mapped[str | None] = mapped_column(Text)
+    notes: Mapped[str | None] = mapped_column(Text)
+    is_important: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, index=True)
+    is_pinned: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, index=True)
+    is_archived: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, index=True)
+    added_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+
+
+class SeoReportDabl(TimestampMixin, Base):
+    __tablename__ = "seo_report_dabl"
+    __table_args__ = (
+        Index("ix_seo_report_dabl_project_date", "project_id", "date", unique=True),
+        Index("ix_seo_report_dabl_date", "date"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    project_id: Mapped[int] = mapped_column(
+        ForeignKey("seo_report_projects.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    date: Mapped[date] = mapped_column(Date, nullable=False)
+    # With WWW metrics
+    domain_authority: Mapped[int | None] = mapped_column(Integer)
+    backlinks: Mapped[str | None] = mapped_column(String(50))
+    backlinks_dofollow: Mapped[str | None] = mapped_column(String(50))
+    referring_domains: Mapped[str | None] = mapped_column(String(50))
+    referring_domains_dofollow: Mapped[str | None] = mapped_column(String(50))
+    # Without WWW metrics
+    domain_authority_nowww: Mapped[int | None] = mapped_column(Integer)
+    backlinks_nowww: Mapped[str | None] = mapped_column(String(50))
+    backlinks_dofollow_nowww: Mapped[str | None] = mapped_column(String(50))
+    referring_domains_nowww: Mapped[str | None] = mapped_column(String(50))
+    referring_domains_dofollow_nowww: Mapped[str | None] = mapped_column(String(50))
+
+    project: Mapped["SeoReportProject"] = relationship()

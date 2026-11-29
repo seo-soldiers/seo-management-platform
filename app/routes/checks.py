@@ -233,7 +233,7 @@ def http_run_cancel(request: Request, run_id: int, db: Session = Depends(get_db)
 
 
 @router.post("/http-checker/runs/{run_id}/delete")
-def http_run_delete(request: Request, run_id: int, db: Session = Depends(get_db)):
+def http_run_delete(request: Request, run_id: int, db: Session = Depends(get_db), next: str = Form("/http-checker")):
     run = db.get(HttpCheckRun, run_id)
     if run is None or run.deleted_at is not None:
         raise HTTPException(status_code=404, detail="HTTP run not found")
@@ -243,7 +243,8 @@ def http_run_delete(request: Request, run_id: int, db: Session = Depends(get_db)
 
     soft_delete_http_run(db, run)
     flash_success(request, f"HTTP run #{run_id} moved to Trash.")
-    return RedirectResponse("/http-checker", status_code=303)
+    target = "/history" if str(next or "").startswith("/history") else "/http-checker"
+    return RedirectResponse(target, status_code=303)
 
 
 @router.get("/http-checker/runs/{run_id}/export/{fmt}")

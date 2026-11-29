@@ -89,6 +89,76 @@ IGNORED_HREF_PREFIXES = (
     "#",
 )
 
+BOT_CHALLENGE_MARKERS = (
+    "cf-chl",
+    "cf-browser-verification",
+    "challenge-platform",
+    "just a moment",
+    "attention required",
+    "verify you are human",
+    "checking your browser",
+    "enable javascript and cookies",
+    "g-recaptcha",
+    "h-captcha",
+    "hcaptcha",
+    "captcha",
+    "datadome",
+    "incapsula",
+    "imperva",
+    "perimeterx",
+    "px-captcha",
+    "akamai",
+    "access denied",
+    "request blocked",
+    "bot detection",
+    "unusual traffic",
+)
+
+
+def detect_bot_challenge(html_text: str, *, status_code: int | None = None) -> str | None:
+    """Heuristic detection for CAPTCHA/WAF/bot-challenge pages.
+
+    This never bypasses protections. It only classifies the response as
+    inconclusive/blocked so the checker does not report a false Link Missing.
+    """
+    text = (html_text or "").lower()
+    if not text:
+        return None
+    title = ""
+    try:
+        soup = BeautifulSoup(html_text, "lxml")
+        title = (soup.title.get_text(" ", strip=True) if soup.title else "").lower()
+        body_text = soup.get_text(" ", strip=True).lower()
+    except Exception:  # noqa: BLE001
+        body_text = text
+    haystack = "\n".join([title, body_text[:12000], text[:12000]])
+    hits = [m for m in BOT_CHALLENGE_MARKERS if m in haystack]
+    if not hits:
+        return None
+    strong = {
+        "cf-chl",
+        "cf-browser-verification",
+        "challenge-platform",
+        "just a moment",
+        "verify you are human",
+        "checking your browser",
+        "g-recaptcha",
+        "h-captcha",
+        "hcaptcha",
+        "px-captcha",
+        "datadome",
+    }
+    if not any(h in strong for h in hits):
+        if status_code not in {401, 403, 429} and len(body_text) > 2500:
+            return None
+    unique = []
+    for h in hits:
+        if h not in unique:
+            unique.append(h)
+        if len(unique) >= 5:
+            break
+    return "Bot/CAPTCHA challenge detected (" + ", ".join(unique) + ")."
+
 
 @dataclass
 class LinkCandidate:
@@ -200,6 +270,29 @@ def _rel_status(link: LinkCandidate) -> str | None:
     if "ugc" in link.rel_tokens:
         return UGC
     return None
+
+
+async def _render_js_html(url: str, *, timeout_seconds: int = 20) -> str | None:
+    """Optional JS render fallback. Never bypasses CAPTCHA/bot challenges."""
+    try:
+        from playwright.async_api import async_playwright
+    except Exception:
+        return None
+    try:
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(headless=True)
+            context = await browser.new_context(
+                user_agent="BacklinksChecker/1.0 (+verification; JS fallback)",
+                java_script_enabled=True,
+            )
+            page = await context.new_page()
+            await page.goto(url, wait_until="networkidle", timeout=max(5000, int(timeout_seconds) * 1000))
+            html = await page.content()
+            await context.close()
+            await browser.close()
+            return html
+    except Exception:
+        return None
 
 
 def choose_match(
@@ -371,8 +464,18 @@ async def verify_placement(
         )
         return outcome
 
+    html_text = source_result.text()
+    challenge_reason = detect_bot_challenge(html_text, status_code=source_result.status_code)
+    if challenge_reason:
+        outcome.status = ACCESS_BLOCKED
+        outcome.error_details = (
+            challenge_reason
+            + " Automated verification cannot confirm presence or absence; manual review required."
+        )
+        return outcome
+
     try:
-        links = extract_links(source_result.text(), source_result.final_url or source_norm)
+        links = extract_links(html_text, source_result.final_url or source_norm)
     except Exception as exc:  # noqa: BLE001 - malformed HTML is data, not a crash
         outcome.status = PARSING_ERROR
         outcome.error_details = f"Could not parse source HTML: {type(exc).__name__}: {exc}"
@@ -416,6 +519,38 @@ async def verify_placement(
             f"No anchor to {target_norm} was found in the static HTML "
             f"({len(links)} links inspected). JavaScript-only links cannot be detected."
         )
+        if settings.verification_js_fallback:
+            rendered = await _render_js_html(
+                source_result.final_url or source_norm,
+                timeout_seconds=getattr(settings, "verification_js_fallback_timeout_seconds", 20),
+            )
+            if rendered:
+                rendered_challenge = detect_bot_challenge(rendered, status_code=source_result.status_code)
+                if not rendered_challenge:
+                    try:
+                        js_links = extract_links(rendered, source_result.final_url or source_norm)
+                        chosen2, status2, dest2, anchor2, method2, _ = choose_match(
+                            js_links, target_norm, expected_anchor, anchor_mode
+                        )
+                        if status2 != LINK_MISSING:
+                            outcome.status = status2
+                            outcome.destination_matched = dest2
+                            outcome.anchor_matched = anchor2
+                            outcome.match_method = (method2 or "") + "+js_fallback"
+                            if chosen2:
+                                outcome.actual_destination = chosen2.url
+                                outcome.actual_anchor = chosen2.anchor
+                                outcome.rel = chosen2.rel or None
+                                outcome.evidence_html = chosen2.element_html
+                            outcome.error_details = "Found after JS render fallback (static HTML missed it)."
+                            status = status2
+                            chosen = chosen2
+                        else:
+                            outcome.error_details += " JS render fallback also found no matching link."
+                    except Exception:
+                        outcome.error_details += " JS render fallback failed to parse."
+                else:
+                    outcome.error_details += " JS render fallback detected a bot/CAPTCHA challenge; manual review required."
 
     if status == ANCHOR_TEXT_MISMATCH:
         outcome.error_details = (

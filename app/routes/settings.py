@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import secrets
+
 from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import RedirectResponse
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
+from .. import gsc
 from ..auth import cleanup_old_login_attempts
 from ..config import get_settings
 from ..database import get_db, healthcheck, utcnow
@@ -25,7 +28,7 @@ from ..models import (
 )
 from ..permissions import PERMISSION_CATALOG, role_permissions
 from ..templating import render
-from ._helpers import flash_success, record_audit, truthy
+from ._helpers import flash_error, flash_success, record_audit, truthy
 
 router = APIRouter()
 
@@ -89,6 +92,18 @@ def settings_page(request: Request, db: Session = Depends(get_db)):
         "Login username": settings.app_login_username or "not configured",
         "Password hash": _mask(settings.app_login_password_hash),
     }
+    gsc_status = {
+        "configured": gsc.is_configured(),
+        "connected": False,
+        "sites": [],
+        "error": None,
+    }
+    if gsc_status["configured"] and gsc.load_token(db):
+        gsc_status["connected"] = True
+        try:
+            gsc_status["sites"] = gsc.list_sites(db)
+        except Exception as exc:  # noqa: BLE001 - show actionable status in UI
+            gsc_status["error"] = str(exc)
     return render(
         request,
         "settings.html",
@@ -97,6 +112,7 @@ def settings_page(request: Request, db: Session = Depends(get_db)):
             "config": config,
             "counts": counts,
             "database_ok": healthcheck(),
+            "gsc": gsc_status,
         },
     )
 
@@ -109,6 +125,82 @@ def cleanup_login_attempts(
 ):
     removed = cleanup_old_login_attempts(db, max(1, min(3650, int(days))))
     flash_success(request, f"Removed {removed} login attempt record(s).")
+    return RedirectResponse("/settings", status_code=303)
+
+
+@router.post("/settings/gsc/connect")
+def gsc_connect(
+    request: Request,
+    db: Session = Depends(get_db),
+    admin: User = Depends(admin_user),
+):
+    if not gsc.is_configured():
+        flash_error(request, "Add GSC_CLIENT_ID and GSC_CLIENT_SECRET to .env first.")
+        return RedirectResponse("/settings", status_code=303)
+    state = secrets.token_urlsafe(24)
+    request.session["gsc_oauth_state"] = state
+    try:
+        url, code_verifier = gsc.build_auth_url(state)
+        request.session["gsc_oauth_verifier"] = code_verifier
+    except Exception as exc:  # noqa: BLE001 - surface config errors clearly
+        flash_error(request, f"Could not start Google OAuth: {exc}")
+        return RedirectResponse("/settings", status_code=303)
+    return RedirectResponse(url, status_code=303)
+
+
+@router.get("/settings/gsc/callback")
+def gsc_callback(
+    request: Request,
+    db: Session = Depends(get_db),
+    admin: User = Depends(admin_user),
+    code: str = "",
+    state: str = "",
+    error: str = "",
+):
+    expected = request.session.pop("gsc_oauth_state", None)
+    code_verifier = request.session.pop("gsc_oauth_verifier", None)
+    if error:
+        flash_error(request, f"Google OAuth returned an error: {error}")
+        return RedirectResponse("/settings", status_code=303)
+    if not code or not state or not expected or state != expected:
+        flash_error(request, "Invalid Google OAuth callback. Please try connecting again.")
+        return RedirectResponse("/settings", status_code=303)
+    try:
+        token_data = gsc.exchange_code(code, code_verifier=code_verifier)
+        gsc.save_token(db, token_data)
+        flash_success(request, "Google Search Console connected.")
+    except Exception as exc:  # noqa: BLE001 - show OAuth/API errors to admin
+        flash_error(request, f"Google OAuth failed: {exc}")
+    return RedirectResponse("/settings", status_code=303)
+
+
+@router.post("/settings/gsc/test")
+def gsc_test(
+    request: Request,
+    db: Session = Depends(get_db),
+    admin: User = Depends(admin_user),
+):
+    try:
+        sites = gsc.list_sites(db)
+        if sites:
+            names = ", ".join(s["siteUrl"] for s in sites[:5])
+            more = "" if len(sites) <= 5 else f" (+{len(sites) - 5} more)"
+            flash_success(request, f"GSC API OK. Accessible properties: {names}{more}")
+        else:
+            flash_success(request, "GSC API OK, but no accessible properties were returned.")
+    except Exception as exc:  # noqa: BLE001 - surface API errors to admin
+        flash_error(request, f"GSC API test failed: {exc}")
+    return RedirectResponse("/settings", status_code=303)
+
+
+@router.post("/settings/gsc/disconnect")
+def gsc_disconnect(
+    request: Request,
+    db: Session = Depends(get_db),
+    admin: User = Depends(admin_user),
+):
+    gsc.clear_token(db)
+    flash_success(request, "Google Search Console disconnected.")
     return RedirectResponse("/settings", status_code=303)
 
 

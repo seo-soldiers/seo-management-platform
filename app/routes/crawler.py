@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+from datetime import date
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
@@ -13,6 +14,13 @@ from sqlalchemy.orm import Session
 from ..crawler import CrawlOptions
 from ..database import get_db
 from ..exporter import build_report, csv_bytes, docx_bytes, safe_filename, xlsx_bytes
+from ..services.client_audit_report import (
+    ClientAuditData,
+    build_client_audit_docx,
+    build_client_audit_pdf,
+    collect_images,
+    report_filename,
+)
 from ..jobs import cancel_run, launch_crawl_run
 from ..models import CrawlPage, CrawlRun, DiscoveredLink, Project
 from ..templating import render
@@ -50,7 +58,7 @@ def crawler_page(
         request,
         "crawler.html",
         {
-            "page_title": "Site Crawler",
+            "page_title": "Site Audit",
             "active_project": project,
             "projects": active_projects(db),
             "runs": runs,
@@ -68,7 +76,7 @@ def crawler_start(
     label: str = Form(""),
     start_url: str = Form(""),
     max_depth: int = Form(4),
-    max_pages: int = Form(250),
+    max_pages: int = Form(2000),
     concurrency: int = Form(3),
     per_host_delay: float = Form(1.0),
     include_patterns: str = Form(""),
@@ -79,6 +87,10 @@ def crawler_start(
     external_check_limit: int = Form(100),
 ):
     project = get_project(db, project_id) if project_id else None
+    label = (label or "").strip()
+    if not label:
+        flash_error(request, "Crawl name is required.")
+        return RedirectResponse("/crawler", status_code=303)
     raw = (start_url or "").strip() or (project.website_url if project else "")
     if not raw:
         flash_error(request, "Enter a start URL or set a project website URL.")
@@ -117,7 +129,7 @@ def crawler_start(
 
     run = CrawlRun(
         project_id=project.id if project else None,
-        label=label.strip()[:300] or None,
+        label=label[:300],
         start_url=options.start_url,
         allowed_hosts=options.allowed_hosts,
         status="pending",
@@ -239,7 +251,7 @@ def crawl_detail(
         request,
         "crawl_detail.html",
         {
-            "page_title": f"Crawl run #{run.id}",
+            "page_title": run.label or f"Site Audit #{run.id}",
             "active_project": project,
             "project": project,
             "run": run,
@@ -274,7 +286,7 @@ def crawl_cancel(request: Request, run_id: int, db: Session = Depends(get_db)):
 
 
 @router.post("/crawler/runs/{run_id}/delete")
-def crawl_delete(request: Request, run_id: int, db: Session = Depends(get_db)):
+def crawl_delete(request: Request, run_id: int, db: Session = Depends(get_db), next: str = Form("/crawler")):
     run = db.get(CrawlRun, run_id)
     if run is None or run.deleted_at is not None:
         raise HTTPException(status_code=404, detail="Crawl run not found")
@@ -283,8 +295,118 @@ def crawl_delete(request: Request, run_id: int, db: Session = Depends(get_db)):
     from ..trash import soft_delete_crawl_run
 
     soft_delete_crawl_run(db, run)
-    flash_success(request, f"Crawl run #{run_id} moved to Trash.")
-    return RedirectResponse("/crawler", status_code=303)
+    flash_success(request, f"Site audit #{run_id} moved to Trash.")
+    target = "/history" if str(next or "").startswith("/history") else "/crawler"
+    return RedirectResponse(target, status_code=303)
+
+
+def _client_report_defaults(db: Session, run: CrawlRun) -> dict:
+    pages = db.execute(select(CrawlPage).where(CrawlPage.run_id == run.id)).scalars().all()
+    total = len(pages)
+    missing_meta = sum(1 for p in pages if not (p.meta_description or "").strip())
+    missing_h1 = sum(1 for p in pages if not (p.h1 or []))
+    missing_alt = sum(1 for p in pages if (p.images_missing_alt or 0) > 0)
+    error_pages = [p for p in pages if p.http_status is None or (p.http_status or 0) >= 400]
+    errors = len(error_pages)
+    canonical_issues = sum(1 for p in pages if (p.canonical_status and p.canonical_status >= 400) or (p.canonical_url and p.canonical_url != p.url))
+    project = db.get(Project, run.project_id) if run.project_id else None
+    site_name = project.name if project else (urlsplit(run.start_url).hostname or "Website")
+    website_url = project.website_url if project and project.website_url else run.start_url
+    summary = (
+        f"This audit reviews {website_url} ({site_name}) from an SEO and technical discoverability perspective, "
+        f"using findings from the Site Audit crawl. The crawl covered {total} page(s) with {errors} HTTP/error page(s), "
+        f"{run.broken_link_count or 0} broken link(s), {missing_meta} page(s) missing meta descriptions, and {missing_h1} page(s) missing H1 headings. "
+        "Review the key issues and recommendations below to prioritize fixes."
+    )
+    scope = "\n".join([
+        f"Reviewed crawled URLs from Site Audit run #{run.id} ({run.start_url}).",
+        "Checked HTTP status, titles, meta descriptions, canonical tags, H1 presence/count, image alt attributes, internal/external links, and indexability signals.",
+        "Manual review is recommended for business-critical pages, conversion elements, and content quality.",
+    ])
+    snapshot = "\n".join([
+        f"Main site: {website_url}",
+        f"Crawl coverage: {total} page(s) crawled; {run.crawled_count or 0} crawled count reported; {errors} page error(s); {run.broken_link_count or 0} broken link(s).",
+        f"Missing meta descriptions: {missing_meta} page(s). Missing H1: {missing_h1} page(s). Images missing alt: {missing_alt} page(s). Canonical issues: {canonical_issues} page(s).",
+        f"Robots: {run.robots_status or 'N/A'}. Sitemap: {run.sitemap_status or 'N/A'}.",
+    ])
+    high = []
+    if missing_h1: high.append(f"Missing H1 headings: {missing_h1} page(s) have no H1. Add a single clear H1 aligned with page intent.")
+    if missing_meta: high.append(f"Missing meta descriptions: {missing_meta} page(s) have no meta description. Add unique descriptions (120-160 chars).")
+    if errors:
+        err_lines = [f"Page errors: {errors} page(s) returned 4xx/5xx/no response. Fix or redirect broken URLs."]
+        for ep in error_pages[:15]:
+            status = ep.http_status if ep.http_status is not None else "no response"
+            err_lines.append(f"{ep.url} ({status})")
+        if len(error_pages) > 15:
+            err_lines.append(f"... and {len(error_pages) - 15} more")
+        high.append("\n".join(err_lines))
+    if run.broken_link_count: high.append(f"Broken links: {run.broken_link_count} broken link(s) detected. Update or remove broken internal/external links.")
+    medium = []
+    if missing_alt: medium.append(f"Images missing alt text: {missing_alt} page(s) include images without alt attributes. Add descriptive alt text.")
+    if canonical_issues: medium.append(f"Canonical issues: {canonical_issues} page(s) have missing/mismatched/problematic canonicals. Review canonical tags.")
+    low = ["Navbar/UX, schema coverage, trust signals, and content freshness should be reviewed during manual QA."]
+    recs = [
+        "Fix high-priority technical and on-page issues first (errors, missing H1/meta, broken links).",
+        "Review titles, headings, and internal linking for primary keyword intent on key pages.",
+        "Add image alt text and verify mobile/desktop performance after fixes.",
+        "Re-run Site Audit after implementation to confirm improvements.",
+    ]
+    return {
+        "website_name": site_name,
+        "website_url": website_url,
+        "report_date": date.today().isoformat(),
+        "prepared_by": "Freshora Digital Technologies",
+        "total_pages": str(total),
+        "executive_summary": summary,
+        "scope_method": "\n".join(scope.splitlines()),
+        "website_snapshot": snapshot,
+        "key_issues_high": "\n".join(high),
+        "key_issues_medium": "\n".join(medium),
+        "key_issues_low": "\n".join(low),
+        "performance_notes": "Mobile Speed: \nDesktop Speed: \nReview Core Web Vitals and page speed opportunities for key templates.",
+        "offpage_notes": "Backlinks: \nDomain Authority: \nReview referring domains, toxic links, and branded mentions.",
+        "recommendations": "\n".join(recs),
+        "priority": "High" if errors or missing_h1 or missing_meta else "Medium",
+    }
+
+
+@router.get("/crawler/runs/{run_id}/client-report")
+def crawl_client_report_page(request: Request, run_id: int, db: Session = Depends(get_db)):
+    run = db.get(CrawlRun, run_id)
+    if run is None or run.deleted_at is not None:
+        raise HTTPException(status_code=404, detail="Crawl run not found")
+    project = db.get(Project, run.project_id) if run.project_id else None
+    defaults = _client_report_defaults(db, run)
+    return render(
+        request,
+        "crawl_client_report.html",
+        {
+            "page_title": f"Client Audit Report - {run.label or run.id}",
+            "active_project": project,
+            "project": project,
+            "run": run,
+            "form_data": defaults,
+        },
+    )
+
+
+@router.post("/crawler/runs/{run_id}/client-report")
+async def crawl_client_report_generate(request: Request, run_id: int, db: Session = Depends(get_db)):
+    run = db.get(CrawlRun, run_id)
+    if run is None or run.deleted_at is not None:
+        raise HTTPException(status_code=404, detail="Crawl run not found")
+    form = await request.form()
+    data = ClientAuditData.from_form(form)
+    images = collect_images(form)
+    payload = build_client_audit_pdf(data, images)
+    media = "application/pdf"
+    ext = "pdf"
+    filename = report_filename(data, ext)
+    return StreamingResponse(
+        io.BytesIO(payload),
+        media_type=media,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 @router.get("/crawler/runs/{run_id}/export/{fmt}")

@@ -4,7 +4,7 @@
 <div class="row g-3">
   <div class="col-lg-5">
     <div class="card">
-      <div class="card-header">Start a site crawl</div>
+      <div class="card-header">Start a site audit</div>
       <div class="card-body">
         <form method="post" action="/crawler/start" data-once>
           {{ ui.csrf_field() }}
@@ -20,9 +20,9 @@
           </div>
 
           <div class="mb-2">
-            <label class="form-label" for="label">Crawl name (optional)</label>
-            <input class="form-control" id="label" name="label" placeholder="e.g. Marketing site, Q4 audit">
-            <div class="help-block">A friendly name shown in history and exports. Useful for pasted or standalone crawls.</div>
+            <label class="form-label" for="label">Crawl name <span class="text-danger">*</span></label>
+            <input class="form-control" id="label" name="label" required placeholder="e.g. Marketing site, Q4 audit">
+            <div class="help-block">This name is used in history and export file names.</div>
           </div>
 
           <div class="mb-2">
@@ -39,7 +39,7 @@
             </div>
             <div class="col-6">
               <label class="form-label" for="max_pages">Max pages</label>
-              <input class="form-control" type="number" min="1" max="5000" id="max_pages" name="max_pages" value="250">
+              <input class="form-control" type="number" min="1" max="5000" id="max_pages" name="max_pages" value="2000">
             </div>
             <div class="col-6">
               <label class="form-label" for="concurrency">Concurrency</label>
@@ -79,14 +79,14 @@
               <label class="form-check-label" for="use_sitemap">Use sitemap.xml</label>
             </div>
           </div>
-          <button class="btn btn-brand w-100" type="submit">Start crawl</button>
+          <button class="btn btn-brand w-100" type="submit">Start audit</button>
           <div class="help-block mt-2">Private, loopback and cloud-metadata hosts are blocked by SSRF protection. External links are sample-checked to keep the crawl polite.</div>
         </form>
       </div>
     </div>
 
     <div class="card mt-3">
-      <div class="card-header">What the crawler records</div>
+      <div class="card-header">What the site audit records</div>
       <div class="card-body">
         <ul class="mb-0 ps-3 hint" style="line-height:1.9">
           <li>Titles, meta descriptions, H1/H2 headings and word counts.</li>
@@ -102,7 +102,7 @@
   <div class="col-lg-7">
     <div class="card">
       <div class="card-header">
-        Recent crawls
+        Recent audits
         <a class="btn btn-xs btn-outline-brand" href="/history?kind=crawl">All history</a>
       </div>
       <div class="table-wrap">
@@ -116,7 +116,7 @@
               <td class="url-cell">
                 <a class="url" href="/crawler/runs/{{ run.id }}">{{ (run.label ~ " · " if run.label else "") ~ (run.start_url|truncate_url(54)) }}</a>
                 <span class="meta">Run #{{ run.id }}{% if run.triggered_by %} · {{ run.triggered_by }}{% endif %}</span>
-                <form method="post" action="/crawler/runs/{{ run.id }}/delete" class="d-inline mt-1" data-confirm="Move this crawl to Trash?">
+                <form method="post" action="/crawler/runs/{{ run.id }}/delete" class="d-inline mt-1" data-confirm="Move this audit to Trash?">
                   {{ ui.csrf_field() }}
                   <button class="btn btn-xs btn-outline-danger" type="submit">Delete</button>
                 </form>
@@ -128,7 +128,7 @@
               <td class="text-end nowrap hint">{{ run.created_at|dt }}</td>
             </tr>
             {% else %}
-            <tr><td colspan="6">{{ ui.empty_state("No crawls yet", "Start a crawl to audit technical SEO, internal links and broken URLs.") }}</td></tr>
+            <tr><td colspan="6">{{ ui.empty_state("No audits yet", "Start a site audit to check technical SEO, internal links and broken URLs.") }}</td></tr>
             {% endfor %}
           </tbody>
         </table>
@@ -137,3 +137,4 @@
   </div>
 </div>
 {% endblock %}
+

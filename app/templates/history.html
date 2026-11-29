@@ -73,16 +73,19 @@
              {% if item.kind == 'http' %}
              <form method="post" action="/http-checker/runs/{{ item.id }}/delete" class="d-inline" data-confirm="Move this HTTP run to Trash?">
                {{ ui.csrf_field() }}
+               <input type="hidden" name="next" value="/history">
                <button class="btn btn-xs btn-outline-danger" type="submit">Delete</button>
              </form>
              {% elif item.kind == 'backlink' %}
              <form method="post" action="/backlink-checker/runs/{{ item.id }}/delete" class="d-inline" data-confirm="Move this backlink run to Trash?">
                {{ ui.csrf_field() }}
+               <input type="hidden" name="next" value="/history">
                <button class="btn btn-xs btn-outline-danger" type="submit">Delete</button>
              </form>
              {% elif item.kind == 'crawl' %}
              <form method="post" action="/crawler/runs/{{ item.id }}/delete" class="d-inline" data-confirm="Move this crawl to Trash?">
                {{ ui.csrf_field() }}
+               <input type="hidden" name="next" value="/history">
                <button class="btn btn-xs btn-outline-danger" type="submit">Delete</button>
              </form>
              {% endif %}
@@ -99,3 +102,4 @@
 </div>
 <!-- filter:fragment:end -->
 {% endblock %}
+

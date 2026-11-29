@@ -316,6 +316,13 @@
     activeRequest = controller;
     setLoading(true);
 
+    // Preserve focus/cursor in filter form across result swap
+    var activeEl = document.activeElement;
+    var focusInfo = null;
+    if (activeEl && form.contains(activeEl) && (activeEl.name || activeEl.id)) {
+      focusInfo = { name: activeEl.name || null, id: activeEl.id || null, start: activeEl.selectionStart, end: activeEl.selectionEnd };
+    }
+
     fetch(url.toString(), {
       method: "GET",
       credentials: "same-origin",
@@ -341,6 +348,17 @@
         syncUrl(url);
         initBulkForm();
         document.dispatchEvent(new CustomEvent("filter:updated", { detail: { results: imported } }));
+        // Restore focus/cursor so user can continue typing
+        if (focusInfo) {
+          var restore = (focusInfo.id && document.getElementById(focusInfo.id)) ||
+                        (focusInfo.name && form.querySelector('[name="' + CSS.escape(focusInfo.name) + '"]'));
+          if (restore && restore.focus) {
+            restore.focus({ preventScroll: true });
+            if (typeof focusInfo.start === 'number' && restore.setSelectionRange) {
+              try { restore.setSelectionRange(focusInfo.start, focusInfo.end); } catch (e) {}
+            }
+          }
+        }
         setLoading(false);
         // Refresh shared checkbox groups (select-all / counts / submit state)
         // that live inside the replaced result fragment.

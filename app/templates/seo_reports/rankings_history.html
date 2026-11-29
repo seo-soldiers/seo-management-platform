@@ -2,6 +2,8 @@
 {% import "macros.html" as ui with context %}
 {% block header_actions %}
 <a class="btn btn-sm btn-outline-secondary" href="/seo-reports/projects/{{ project.id }}/rankings">Back to Ranking Tracking</a>
+<a class="btn btn-sm btn-outline-secondary" href="/seo-reports/projects/{{ project.id }}/rankings/history/export?fmt=csv">Download CSV</a>
+<button class="btn btn-sm btn-outline-secondary" type="button" id="copyRankingHistorySheetBtn">Copy Google Sheet format</button>
 {% endblock %}
 {% block content %}
 <div class="hint mb-3">{{ project.name }}{% if project.website_url %} · {{ project.website_url }}{% endif %}</div>
@@ -10,7 +12,7 @@
   <div class="card-header fw-semibold">Overall Ranking History</div>
   <div class="card-body p-0">
     <div class="table-responsive">
-      <table class="table table-bordered table-sm align-middle mb-0">
+      <table class="table table-bordered table-sm align-middle mb-0" id="rankingHistoryPivotTable">
         <thead class="table-light">
           <tr>
             <th rowspan="2" style="min-width:260px">URL</th>
@@ -32,18 +34,23 @@
         <tbody>
           {% for row in rows %}
           {% set t = row.target %}
-          <tr>
+          {% set latest = row.cells[0] if row.cells else none %}
+          {% set latest_nr = latest and not (latest.position is not none and latest.position != 0 and latest.serp_page is not none and latest.serp_page != 0) %}
+          <tr class="{% if latest_nr %}table-warning{% endif %}">
             <td class="small"><a href="{{ t.url }}" target="_blank" rel="noopener">{{ t.url }}</a></td>
             <td class="fw-semibold">{{ t.keyword }}</td>
             {% for c in row.cells %}
-              <td class="text-center">{{ c.serp_page if c.serp_page is not none else '—' }}</td>
+              <td class="text-center">{{ c.serp_page if c.serp_page is not none and c.serp_page != 0 else '-' }}</td>
               <td class="text-center">
-                {% if c.position is not none %}{{ c.position }}{% else %}—{% endif %}
-                {% if c.position is none %}<div><span class="badge text-bg-warning">NR</span></div>{% endif %}
+                {% if c.position is not none and c.position != 0 and c.serp_page is not none and c.serp_page != 0 %}
+                  {{ c.position - ((c.serp_page - 1) * 10) }}
+                {% else %}
+                  -
+                {% endif %}
               </td>
             {% endfor %}
             {% if not dates %}
-            <td class="text-center hint">—</td>
+            <td class="text-center hint">-</td>
             {% endif %}
           </tr>
           {% endfor %}
@@ -56,3 +63,14 @@
   </div>
 </div>
 {% endblock %}
+
+{% block scripts %}
+<script defer src="/static/js/seo-reports.js?v=60"></script>
+{% endblock %}
+
+
+
+
+
+
+

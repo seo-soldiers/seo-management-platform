@@ -160,6 +160,7 @@ a.btn:hover, button.btn:hover, a.btn:focus, button.btn:focus { text-decoration: 
 .card-footer { background: #fbfcfc; border-top: 1px solid var(--line); padding: 10px 16px; font-size: 12.5px; color: var(--muted); }
 
 .stat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 14px; margin-bottom: 20px; }
+.stat-grid-compact { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; margin-bottom: 16px; }
 .stat {
   background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
   padding: 14px 16px; position: relative; overflow: hidden;
@@ -660,5 +661,30 @@ a:focus-visible, button:focus-visible, .btn:focus-visible, .form-control:focus-v
 
 /* Full-width data tables */
 .table-wrap-wide { width: 100%; }
-.table-full { width: 100%; min-width: 980px; }
-@media (max-width: 1200px) { .table-full { min-width: 920px; } }
+.table-full { width: 100%; min-width: 780px; }
+.table-full .col-url { min-width: 170px; }
+.table-full .col-anchor { min-width: 120px; }
+.table-full .col-status { min-width: 100px; }
+.table-full .col-date { min-width: 100px; }
+@media (max-width: 1200px) { .table-full { min-width: 720px; } }
+
+/* Icon button utility */
+.icon-btn{display:inline-flex;align-items:center;justify-content:center;width:2rem;height:2rem;padding:0;line-height:1;border-radius:.375rem;}
+.icon-btn svg{pointer-events:none;flex-shrink:0;}
+
+
+/* -------------------------------------------------------- GSC page */
+.gsc-chart-wrap { position: relative; height: 320px; width: 100%; }
+.gsc-metric-card {
+  display: block; width: 100%; text-align: left;
+  background: #fff; border: 1px solid var(--line, #e5e7eb);
+  border-radius: 10px; padding: 12px 14px; cursor: pointer;
+  transition: border-color .15s, box-shadow .15s, opacity .15s;
+}
+.gsc-metric-card:hover { border-color: #cbd5e1; box-shadow: 0 1px 3px rgba(15,23,42,.04); }
+.gsc-metric-card:focus-visible { outline: 2px solid var(--brand, #0f766e); outline-offset: 2px; }
+.gsc-metric-card.gsc-metric-off { opacity: .45; background: #f8fafc; }
+.gsc-metric-label { font-size: 12px; color: var(--muted, #6b7280); display: flex; align-items: center; gap: 8px; margin-bottom: 6px; font-weight: 500; }
+.gsc-metric-value { font-size: 1.5rem; font-weight: 700; color: var(--ink, #111827); line-height: 1.2; }
+.gsc-dot { width: 10px; height: 10px; border-radius: 999px; display: inline-block; flex: 0 0 10px; }
+@media (max-width: 767.98px) { .gsc-chart-wrap { height: 260px; } .gsc-metric-value { font-size: 1.25rem; } }
