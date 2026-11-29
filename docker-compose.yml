@@ -30,9 +30,17 @@ services:
       dockerfile: Dockerfile
     command: ["alembic", "upgrade", "head"]
     environment:
-      DATABASE_URL: ${DATABASE_URL}
+      APP_ENV: ${APP_ENV:-development}
+      APP_BASE_URL: ${APP_BASE_URL:-http://localhost:8000}
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-localhost}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
       SECRET_KEY: ${SECRET_KEY}
-      APP_ENV: ${APP_ENV:-production}
+      APP_LOGIN_USERNAME: ${APP_LOGIN_USERNAME}
+      APP_LOGIN_PASSWORD_HASH: ${APP_LOGIN_PASSWORD_HASH}
+      DATABASE_URL: ${DATABASE_URL}
+      JOB_MODE: rq
+      REDIS_URL: redis://redis:6379/0
+      QUEUE_NAME: ${QUEUE_NAME:-backlinks}
     depends_on:
       db:
         condition: service_healthy
@@ -54,9 +62,9 @@ services:
       - --workers
       - "2"
     environment:
-      APP_ENV: ${APP_ENV:-production}
-      APP_BASE_URL: ${APP_BASE_URL}
-      ALLOWED_HOSTS: ${ALLOWED_HOSTS}
+      APP_ENV: ${APP_ENV:-development}
+      APP_BASE_URL: ${APP_BASE_URL:-http://localhost:8000}
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-localhost}
       TRUST_PROXY_HEADERS: "true"
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
       SECRET_KEY: ${SECRET_KEY}
@@ -88,11 +96,17 @@ services:
       dockerfile: Dockerfile
     command: ["sh", "-c", "rq worker --url \"$${REDIS_URL}\" \"$${QUEUE_NAME:-backlinks}\""]
     environment:
-      APP_ENV: ${APP_ENV:-production}
+      APP_ENV: ${APP_ENV:-development}
+      APP_BASE_URL: ${APP_BASE_URL:-http://localhost:8000}
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-localhost}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
       DATABASE_URL: ${DATABASE_URL}
       REDIS_URL: redis://redis:6379/0
       QUEUE_NAME: ${QUEUE_NAME:-backlinks}
       SECRET_KEY: ${SECRET_KEY}
+      APP_LOGIN_USERNAME: ${APP_LOGIN_USERNAME}
+      APP_LOGIN_PASSWORD_HASH: ${APP_LOGIN_PASSWORD_HASH}
+      JOB_MODE: rq
       UPLOAD_DIR: /app/data/uploads
       EXPORT_DIR: /app/data/exports
     volumes:
@@ -109,11 +123,17 @@ services:
       dockerfile: Dockerfile
     command: ["python", "-m", "app.cli", "scheduler"]
     environment:
-      APP_ENV: ${APP_ENV:-production}
+      APP_ENV: ${APP_ENV:-development}
+      APP_BASE_URL: ${APP_BASE_URL:-http://localhost:8000}
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-localhost}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
       DATABASE_URL: ${DATABASE_URL}
       REDIS_URL: redis://redis:6379/0
       QUEUE_NAME: ${QUEUE_NAME:-backlinks}
       SECRET_KEY: ${SECRET_KEY}
+      APP_LOGIN_USERNAME: ${APP_LOGIN_USERNAME}
+      APP_LOGIN_PASSWORD_HASH: ${APP_LOGIN_PASSWORD_HASH}
+      JOB_MODE: rq
     depends_on:
       migrate:
         condition: service_completed_successfully
