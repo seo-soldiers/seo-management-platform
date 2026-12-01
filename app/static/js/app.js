@@ -94,7 +94,7 @@
       return;
     }
     if (!window.confirm(formMessage)) event.preventDefault();
-  });
+  }, true);
 
   // "Go back" buttons (inline javascript: URLs are blocked by the CSP).
   document.querySelectorAll("[data-back]").forEach(function (button) {
@@ -153,8 +153,11 @@
   function hideLoading() {
     if (loading) loading.classList.remove("is-visible");
   }
+  window.addEventListener("pageshow", hideLoading);
+  window.addEventListener("pagehide", hideLoading);
   document.querySelectorAll("form").forEach(function (form) {
-    form.addEventListener("submit", function () {
+    form.addEventListener("submit", function (event) {
+      if (event.defaultPrevented) return;
       if (form.getAttribute("data-no-loading") !== null) return;
       // Filter forms are submitted with fetch() by filters.js; showing the
       // full-screen overlay here would cover the page until the next reload.
@@ -664,6 +667,8 @@
     if (/^\/seo-reports\/team-members\/[^/]+\/leaves\/?$/ .test(path)) return '/seo-reports/team-members';
     if (/^\/seo-reports\/team-members\/leaves\/?$/ .test(path)) return '/seo-reports/team-members';
     if (/^\/seo-reports\/dabl\/[^/]+\/?$/ .test(path)) return '/seo-reports/dabl';
+    if (/^\/seo-reports\/weekly-reports\/.+/.test(path)) return '/seo-reports/weekly-reports';
+    if (/^\/seo-reports\/weekly-reports\/?$/ .test(path)) return '/seo-reports/overview';
     if (/^\/seo-reports\/.+/.test(path)) return '/seo-reports';
     // Backlinks/admin drill-downs
     if (/^\/projects\/[^/]+/.test(path)) return '/projects';

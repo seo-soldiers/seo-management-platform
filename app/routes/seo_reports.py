@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from fastapi import APIRouter, Depends, Form, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, Form, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse, StreamingResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -22,8 +22,11 @@ from ..security import safe_fetch
 from ..url_utils import host_in_scope
 from ..database import SessionLocal, get_db
 from ..dependencies import admin_user
+import json
+
 from ..exporter import ReportData, csv_bytes, safe_filename, xlsx_bytes
-from ..models import SeoReportDabl, SeoReportImpression, SeoReportPage, SeoReportProject, SeoReportRankingTarget, SeoReportRankingUpdate, SeoReportTeamMember, SeoReportTeamMemberLeave, User
+from ..services import weekly_report as weekly_report_service
+from ..models import SeoReportDabl, SeoReportImpression, SeoReportPage, SeoReportProject, SeoReportRankingTarget, SeoReportRankingUpdate, SeoReportTeamMember, SeoReportTeamMemberLeave, SeoReportWeeklyReport, User
 from ..templating import render
 from ..url_utils import URLValidationError, normalize_url
 from ._helpers import flash_error, flash_success
@@ -437,6 +440,32 @@ def seo_report_project_delete(
     return RedirectResponse("/seo-reports", status_code=303)
 
 
+def _leave_start(lv: SeoReportTeamMemberLeave):
+    return lv.start_date or lv.date
+
+def _leave_end(lv: SeoReportTeamMemberLeave):
+    return lv.end_date or lv.start_date or lv.date
+
+def _leave_days(lv: SeoReportTeamMemberLeave) -> float:
+    try:
+        d = float(lv.duration_days if lv.duration_days is not None else 1.0)
+    except Exception:
+        d = 1.0
+    return d if d > 0 else 0.0
+
+def _member_effective_status(member: SeoReportTeamMember, leaves: list[SeoReportTeamMemberLeave], today: date | None = None) -> tuple[str, SeoReportTeamMemberLeave | None]:
+    today = today or date.today()
+    active_leave = None
+    for lv in leaves:
+        s = _leave_start(lv)
+        e = _leave_end(lv)
+        if s and e and s <= today <= e and (lv.leave_type or "").lower() not in {"active"}:
+            active_leave = lv
+            break
+    if active_leave:
+        return (active_leave.leave_type or "leave").lower(), active_leave
+    return "active", None
+
 def _team_member_rows(db: Session):
     members = list(db.execute(select(SeoReportTeamMember).order_by(SeoReportTeamMember.name)).scalars().all())
     counts = dict(
@@ -446,13 +475,27 @@ def _team_member_rows(db: Session):
             .group_by(SeoReportProject.team_member_id)
         ).all()
     )
-    leave_counts = dict(
-        db.execute(
-            select(SeoReportTeamMemberLeave.team_member_id, func.count(SeoReportTeamMemberLeave.id))
-            .group_by(SeoReportTeamMemberLeave.team_member_id)
-        ).all()
-    )
-    return [{"member": m, "project_count": int(counts.get(m.id, 0)), "leave_count": int(leave_counts.get(m.id, 0))} for m in members]
+    leaves = list(db.execute(select(SeoReportTeamMemberLeave)).scalars().all())
+    leave_by_member: dict[int, list[SeoReportTeamMemberLeave]] = {}
+    for lv in leaves:
+        leave_by_member.setdefault(lv.team_member_id, []).append(lv)
+    rows = []
+    today = date.today()
+    for m in members:
+        m_leaves = sorted(leave_by_member.get(m.id, []), key=lambda x: (_leave_start(x) or date.min), reverse=True)
+        leave_days = sum(_leave_days(lv) for lv in m_leaves if (lv.leave_type or '').lower() in {'planned','sick','absent','leave'})
+        other_days = sum(_leave_days(lv) for lv in m_leaves if (lv.leave_type or '').lower() not in {'planned','sick','absent','leave'})
+        effective_status, active_leave = _member_effective_status(m, m_leaves, today=today)
+        rows.append({
+            "member": m,
+            "project_count": int(counts.get(m.id, 0)),
+            "leave_count": round(leave_days, 2),
+            "other_count": round(other_days, 2),
+            "leave_records": len(m_leaves),
+            "effective_status": effective_status,
+            "active_leave": active_leave,
+        })
+    return rows
 
 
 @router.get("/seo-reports/team-members")
@@ -570,46 +613,87 @@ def seo_report_team_member_delete(
     return RedirectResponse("/seo-reports/team-members", status_code=303)
 
 
+def _parse_duration_days(value: str, unit: str) -> float:
+    try:
+        v = float((value or "1").strip())
+    except Exception:
+        v = 1.0
+    if v <= 0:
+        v = 1.0
+    unit = (unit or "days").strip().lower()
+    if unit == "hours":
+        return round(v / 8.0, 4)  # 8-hour workday
+    return round(v, 4)
+
 @router.post("/seo-reports/team-members/leave")
 def seo_report_team_member_leave(
     request: Request,
     db: Session = Depends(get_db),
     _admin: User = Depends(admin_user),
     member_id: int = Form(...),
+    leave_id: str = Form(""),
     leave_date: str = Form(""),
-    status_type: str = Form("leave"),
+    start_date: str = Form(""),
+    end_date: str = Form(""),
+    leave_type: str = Form("planned"),
+    status_type: str = Form(""),
     custom_status: str = Form(""),
+    reason: str = Form(""),
+    duration_value: str = Form("1"),
+    duration_unit: str = Form("days"),
 ):
     member = db.get(SeoReportTeamMember, member_id)
     if member is None:
         flash_error(request, "Team member not found.")
         return RedirectResponse("/seo-reports/team-members", status_code=303)
-    status_type = (status_type or "leave").strip().lower()
-    if status_type == "custom":
-        status = (custom_status or "").strip() or "leave"
-    else:
-        status = status_type
-    if status not in {"active", "leave"}:
-        status = status[:20]
-    else:
-        status = status.lower()
-    ld = None
-    if leave_date and leave_date.strip():
-        try: ld = date.fromisoformat(leave_date.strip())
-        except Exception: ld = None
-    member.status = status
-    member.leave_date = ld
-    if ld is not None:
-        existing = db.execute(select(SeoReportTeamMemberLeave).where(
-            SeoReportTeamMemberLeave.team_member_id == member.id,
-            SeoReportTeamMemberLeave.date == ld,
-        )).scalar_one_or_none()
-        if existing:
-            existing.leave_type = status
-        else:
-            db.add(SeoReportTeamMemberLeave(team_member_id=member.id, date=ld, leave_type=status))
+    # compat: old form fields
+    lt = (leave_type or status_type or "leave").strip().lower()
+    if lt == "custom":
+        lt = (custom_status or "other").strip().lower() or "other"
+    if lt == "leave":
+        lt = "planned"
+    if lt not in {"planned","sick","half_day","absent","other","active"}:
+        lt = lt[:40] or "planned"
+    reason_txt = (reason or "").strip() or None
+    if lt == "other" and not reason_txt:
+        flash_error(request, "Reason/Notes is required for Other type.")
+        ref = request.headers.get("referer", "/seo-reports/team-members")
+        return RedirectResponse(ref, status_code=303)
+    sd = _parse_date(start_date) or _parse_date(leave_date)
+    ed = _parse_date(end_date) or sd
+    if sd and ed and ed < sd:
+        sd, ed = ed, sd
+    dur = _parse_duration_days(duration_value, duration_unit)
+    if lt == "half_day" and (duration_value or "").strip() in ("", "1") and (duration_unit or "days") == "days":
+        dur = 0.5
+    if sd is None:
+        flash_error(request, "Start date is required.")
+        ref = request.headers.get("referer", "/seo-reports/team-members")
+        return RedirectResponse(ref, status_code=303)
+    ed = ed or sd
+    # compute default duration for multi-day planned range if user left default 1
+    if sd != ed and (duration_value or "").strip() in ("", "1") and duration_unit == "days" and lt in {"planned","absent"}:
+        dur = float((ed - sd).days + 1)
+    lid = int(leave_id) if (leave_id or "").strip().isdigit() else None
+    lv = db.get(SeoReportTeamMemberLeave, lid) if lid else None
+    if lv and lv.team_member_id != member.id:
+        lv = None
+    if lv is None:
+        lv = SeoReportTeamMemberLeave(team_member_id=member.id)
+        db.add(lv)
+    lv.date = sd  # compat
+    lv.start_date = sd
+    lv.end_date = ed
+    lv.leave_type = lt
+    lv.reason = reason_txt
+    lv.duration_days = dur
+    # update member snapshot for compat, but effective status is computed from leave records
+    today = date.today()
+    effective, _ = _member_effective_status(member, [lv] + list(db.execute(select(SeoReportTeamMemberLeave).where(SeoReportTeamMemberLeave.team_member_id==member.id, SeoReportTeamMemberLeave.id!=lv.id if lv.id else True)).scalars().all()), today=today)
+    member.status = "leave" if effective != "active" else "active"
+    member.leave_date = sd if effective != "active" else None
     db.commit()
-    flash_success(request, f"Leave/status updated for {member.name}.")
+    flash_success(request, f"Leave record saved for {member.name}.")
     ref = request.headers.get("referer", "")
     if "/seo-reports/team-members/leaves" in ref and f"/seo-reports/team-members/{member.id}/leaves" not in ref:
         return RedirectResponse("/seo-reports/team-members/leaves", status_code=303)
@@ -628,16 +712,18 @@ def _team_members_report(db: Session) -> ReportData:
         summary=[
             ("Total team members", str(len(rows))),
             ("Total assigned projects", str(sum(r["project_count"] for r in rows))),
+            ("Total leave days", str(round(sum(r["leave_count"] for r in rows), 2))),
         ],
-        headers=["Name", "Status", "Leave Date", "Assigned Projects", "Created"],
+        headers=["Name", "Current Status", "Leave Days", "Assigned Projects", "Created"],
         notes=["SEO Report module team members."],
     )
     for r in rows:
         m = r["member"]
+        st = (r.get("effective_status") or m.status or "active").replace('_', ' ').title()
         report.rows.append([
             m.name,
-            (m.status or "active").title(),
-            m.leave_date.isoformat() if m.leave_date else "",
+            st,
+            str(r.get("leave_count", 0)),
             r["project_count"],
             m.created_at.strftime("%Y-%m-%d %H:%M UTC") if m.created_at else "",
         ])
@@ -1867,6 +1953,32 @@ def seo_report_dabl_export(
     )
 
 
+def _leave_filter_range(range_name: str, date_from: str, date_to: str):
+    today = date.today()
+    start = end = None
+    if range_name == "all":
+        start = end = None
+    elif range_name == "today":
+        start = end = today
+    elif range_name == "tomorrow":
+        start = end = today + timedelta(days=1)
+    elif range_name == "7d":
+        start = today - timedelta(days=6); end = today
+    elif range_name == "this_month":
+        start = today.replace(day=1)
+        next_month = (start.replace(day=28) + timedelta(days=4)).replace(day=1)
+        end = next_month - timedelta(days=1)
+    elif range_name == "last_month":
+        first_this = today.replace(day=1)
+        end = first_this - timedelta(days=1)
+        start = end.replace(day=1)
+    elif range_name == "custom":
+        try: start = date.fromisoformat(date_from) if date_from else None
+        except Exception: start = None
+        try: end = date.fromisoformat(date_to) if date_to else None
+        except Exception: end = None
+    return start, end
+
 @router.get("/seo-reports/team-members/leaves")
 def seo_report_all_team_member_leaves(
     request: Request,
@@ -1877,29 +1989,7 @@ def seo_report_all_team_member_leaves(
     db: Session = Depends(get_db),
     _admin: User = Depends(admin_user),
 ):
-    today = date.today()
-    start = end = None
-    if range == "all":
-        start = end = None
-    elif range == "today":
-        start = end = today
-    elif range == "tomorrow":
-        start = end = today + timedelta(days=1)
-    elif range == "7d":
-        start = today - timedelta(days=6); end = today
-    elif range == "this_month":
-        start = today.replace(day=1)
-        next_month = (start.replace(day=28) + timedelta(days=4)).replace(day=1)
-        end = next_month - timedelta(days=1)
-    elif range == "last_month":
-        first_this = today.replace(day=1)
-        end = first_this - timedelta(days=1)
-        start = end.replace(day=1)
-    elif range == "custom":
-        try: start = date.fromisoformat(date_from) if date_from else None
-        except Exception: start = None
-        try: end = date.fromisoformat(date_to) if date_to else None
-        except Exception: end = None
+    start, end = _leave_filter_range(range, date_from, date_to)
     mid = None
     try: mid = int(member_id) if str(member_id).strip() else None
     except Exception: mid = None
@@ -1908,14 +1998,18 @@ def seo_report_all_team_member_leaves(
     )
     if mid:
         q = q.where(SeoReportTeamMemberLeave.team_member_id == mid)
+    sd_col = func.coalesce(SeoReportTeamMemberLeave.start_date, SeoReportTeamMemberLeave.date)
+    ed_col = func.coalesce(SeoReportTeamMemberLeave.end_date, SeoReportTeamMemberLeave.start_date, SeoReportTeamMemberLeave.date)
     if start:
-        q = q.where(SeoReportTeamMemberLeave.date >= start)
+        q = q.where(ed_col >= start)
     if end:
-        q = q.where(SeoReportTeamMemberLeave.date <= end)
-    q = q.order_by(SeoReportTeamMemberLeave.date.desc(), SeoReportTeamMember.name.asc())
+        q = q.where(sd_col <= end)
+    q = q.order_by(sd_col.desc(), SeoReportTeamMember.name.asc())
     rows = db.execute(q).all()
     leaves = [{"leave": lv, "member": m} for lv, m in rows]
     members = list(db.execute(select(SeoReportTeamMember).order_by(SeoReportTeamMember.name)).scalars().all())
+    leave_days = round(sum(_leave_days(lv) for lv, _ in rows if (lv.leave_type or '').lower() in {'planned','sick','absent','leave'}), 2)
+    other_days = round(sum(_leave_days(lv) for lv, _ in rows if (lv.leave_type or '').lower() not in {'planned','sick','absent','leave'}), 2)
     return render(request, "seo_reports/team_member_leaves_all.html", {
         "page_title": "Team Leaves",
         "members": members,
@@ -1924,7 +2018,8 @@ def seo_report_all_team_member_leaves(
         "date_from": date_from,
         "date_to": date_to,
         "selected_member_id": mid,
-        "leave_count": len(leaves),
+        "leave_count": leave_days,
+        "other_count": other_days,
     })
 
 
@@ -1943,20 +2038,7 @@ def seo_report_all_team_member_leaves_export(
     if fmt not in {"csv"}:
         flash_error(request, "Unsupported export format.")
         return RedirectResponse("/seo-reports/team-members/leaves", status_code=303)
-    today = date.today()
-    start = end = None
-    if range == "today": start = end = today
-    elif range == "tomorrow": start = end = today + timedelta(days=1)
-    elif range == "7d": start = today - timedelta(days=6); end = today
-    elif range == "this_month":
-        start = today.replace(day=1); end = (start.replace(day=28)+timedelta(days=4)).replace(day=1)-timedelta(days=1)
-    elif range == "last_month":
-        first_this = today.replace(day=1); end = first_this - timedelta(days=1); start = end.replace(day=1)
-    elif range == "custom":
-        try: start = date.fromisoformat(date_from) if date_from else None
-        except Exception: start = None
-        try: end = date.fromisoformat(date_to) if date_to else None
-        except Exception: end = None
+    start, end = _leave_filter_range(range, date_from, date_to)
     mid = None
     try: mid = int(member_id) if str(member_id).strip() else None
     except Exception: mid = None
@@ -1964,21 +2046,25 @@ def seo_report_all_team_member_leaves_export(
         SeoReportTeamMember, SeoReportTeamMemberLeave.team_member_id == SeoReportTeamMember.id
     )
     if mid: q = q.where(SeoReportTeamMemberLeave.team_member_id == mid)
-    if start: q = q.where(SeoReportTeamMemberLeave.date >= start)
-    if end: q = q.where(SeoReportTeamMemberLeave.date <= end)
-    q = q.order_by(SeoReportTeamMemberLeave.date.desc(), SeoReportTeamMember.name.asc())
+    sd_col = func.coalesce(SeoReportTeamMemberLeave.start_date, SeoReportTeamMemberLeave.date)
+    ed_col = func.coalesce(SeoReportTeamMemberLeave.end_date, SeoReportTeamMemberLeave.start_date, SeoReportTeamMemberLeave.date)
+    if start: q = q.where(ed_col >= start)
+    if end: q = q.where(sd_col <= end)
+    q = q.order_by(sd_col.desc(), SeoReportTeamMember.name.asc())
     rows = db.execute(q).all()
     report = ReportData(
         report_type="seo-team-leaves",
         title="Team Member Leaves",
         generated_at=datetime.now(timezone.utc),
         filename="team-member-leaves",
-        summary=[("Total leave records", str(len(rows)))],
-        headers=["Team Member", "Date", "Type"],
+        summary=[("Total leave records", str(len(rows))), ("Leave days", str(round(sum(_leave_days(lv) for lv,_ in rows if (lv.leave_type or '').lower() in {'planned','sick','absent','leave'}),2))), ("Other days", str(round(sum(_leave_days(lv) for lv,_ in rows if (lv.leave_type or '').lower() not in {'planned','sick','absent','leave'}),2)))],
+        headers=["Team Member", "Start Date", "End Date", "Type", "Duration (days)", "Reason"],
         notes=["SEO Report module team member leaves export."],
     )
     for lv, m in rows:
-        report.rows.append([m.name, lv.date.isoformat(), lv.leave_type])
+        sd = _leave_start(lv)
+        edd = _leave_end(lv)
+        report.rows.append([m.name, sd.isoformat() if sd else "", edd.isoformat() if edd else "", lv.leave_type, str(_leave_days(lv)), lv.reason or ""])
     filename = safe_filename(report.filename)
     return StreamingResponse(
         io.BytesIO(csv_bytes(report)),
@@ -2001,35 +2087,15 @@ def seo_report_team_member_leaves(
     if member is None:
         flash_error(request, "Team member not found.")
         return RedirectResponse("/seo-reports/team-members", status_code=303)
-    today = date.today()
-    start = end = None
-    if range == "all":
-        start = end = None
-    elif range == "today":
-        start = end = today
-    elif range == "tomorrow":
-        start = end = today + timedelta(days=1)
-    elif range == "7d":
-        start = today - timedelta(days=6); end = today
-    elif range == "this_month":
-        start = today.replace(day=1)
-        next_month = (start.replace(day=28) + timedelta(days=4)).replace(day=1)
-        end = next_month - timedelta(days=1)
-    elif range == "last_month":
-        first_this = today.replace(day=1)
-        end = first_this - timedelta(days=1)
-        start = end.replace(day=1)
-    elif range == "custom":
-        try: start = date.fromisoformat(date_from) if date_from else None
-        except Exception: start = None
-        try: end = date.fromisoformat(date_to) if date_to else None
-        except Exception: end = None
+    start, end = _leave_filter_range(range, date_from, date_to)
     q = select(SeoReportTeamMemberLeave).where(SeoReportTeamMemberLeave.team_member_id == member.id)
+    sd_col = func.coalesce(SeoReportTeamMemberLeave.start_date, SeoReportTeamMemberLeave.date)
+    ed_col = func.coalesce(SeoReportTeamMemberLeave.end_date, SeoReportTeamMemberLeave.start_date, SeoReportTeamMemberLeave.date)
     if start:
-        q = q.where(SeoReportTeamMemberLeave.date >= start)
+        q = q.where(ed_col >= start)
     if end:
-        q = q.where(SeoReportTeamMemberLeave.date <= end)
-    q = q.order_by(SeoReportTeamMemberLeave.date.desc())
+        q = q.where(sd_col <= end)
+    q = q.order_by(sd_col.desc())
     leaves = list(db.execute(q).scalars().all())
     return render(request, "seo_reports/team_member_leaves.html", {
         "page_title": f"{member.name} - Leaves",
@@ -2038,7 +2104,8 @@ def seo_report_team_member_leaves(
         "range": range,
         "date_from": date_from,
         "date_to": date_to,
-        "leave_count": len(leaves),
+        "leave_count": round(sum(_leave_days(lv) for lv in leaves if (lv.leave_type or '').lower() in {'planned','sick','absent','leave'}), 2),
+        "other_count": round(sum(_leave_days(lv) for lv in leaves if (lv.leave_type or '').lower() not in {'planned','sick','absent','leave'}), 2),
     })
 
 
@@ -2050,25 +2117,54 @@ def seo_report_team_member_leave_edit(
     db: Session = Depends(get_db),
     _admin: User = Depends(admin_user),
     leave_date: str = Form(""),
-    status_type: str = Form("leave"),
+    start_date: str = Form(""),
+    end_date: str = Form(""),
+    leave_type: str = Form("planned"),
+    status_type: str = Form(""),
     custom_status: str = Form(""),
+    reason: str = Form(""),
+    duration_value: str = Form("1"),
+    duration_unit: str = Form("days"),
 ):
     leave = db.get(SeoReportTeamMemberLeave, leave_id)
     if leave is None or leave.team_member_id != member_id:
         flash_error(request, "Leave record not found.")
         return RedirectResponse(f"/seo-reports/team-members/{member_id}/leaves", status_code=303)
-    try:
-        d = date.fromisoformat(leave_date.strip()) if leave_date and leave_date.strip() else None
-    except Exception:
-        d = None
-    if d is None:
+    lt = (leave_type or status_type or "leave").strip().lower()
+    if lt == "custom":
+        lt = (custom_status or "other").strip().lower() or "other"
+    if lt == "leave":
+        lt = "planned"
+    lt = lt[:40] or "planned"
+    reason_txt = (reason or "").strip() or None
+    if lt == "other" and not reason_txt:
+        flash_error(request, "Reason/Notes is required for Other type.")
+        return RedirectResponse(f"/seo-reports/team-members/{member_id}/leaves", status_code=303)
+    sd = _parse_date(start_date) or _parse_date(leave_date)
+    ed = _parse_date(end_date) or sd
+    if sd is None:
         flash_error(request, "Valid date is required.")
         return RedirectResponse(f"/seo-reports/team-members/{member_id}/leaves", status_code=303)
-    status_type = (status_type or "leave").strip().lower()
-    status = (custom_status or "").strip()[:20] if status_type == "custom" else status_type
-    if not status: status = "leave"
-    leave.date = d
-    leave.leave_type = status
+    if ed and ed < sd:
+        sd, ed = ed, sd
+    ed = ed or sd
+    dur = _parse_duration_days(duration_value, duration_unit)
+    if lt == "half_day" and (duration_value or "").strip() in ("", "1") and duration_unit == "days":
+        dur = 0.5
+    if sd != ed and (duration_value or "").strip() in ("", "1") and duration_unit == "days" and lt in {"planned","absent"}:
+        dur = float((ed - sd).days + 1)
+    leave.date = sd
+    leave.start_date = sd
+    leave.end_date = ed
+    leave.leave_type = lt
+    leave.reason = reason_txt
+    leave.duration_days = dur
+    member = db.get(SeoReportTeamMember, member_id)
+    if member:
+        all_leaves = list(db.execute(select(SeoReportTeamMemberLeave).where(SeoReportTeamMemberLeave.team_member_id==member.id)).scalars().all())
+        effective, _ = _member_effective_status(member, all_leaves, today=date.today())
+        member.status = "leave" if effective != "active" else "active"
+        member.leave_date = next((_leave_start(lv) for lv in all_leaves if _leave_start(lv) and _leave_end(lv) and _leave_start(lv) <= date.today() <= _leave_end(lv) and lv.leave_type != 'active'), None)
     db.commit()
     flash_success(request, "Leave record updated.")
     ref = request.headers.get("referer", "")
@@ -3035,3 +3131,441 @@ async def seo_report_project_not_ranking_status(request: Request, project_id: in
         updated_at = nr.status_date or nr.checked_date
     db.commit()
     return JSONResponse({"ok": True, "status": status, "updated_at": updated_at.strftime('%d/%m/%Y') if updated_at else ""})
+
+
+
+# ---------------------------------------------------------------------------
+# Weekly Reports
+# ---------------------------------------------------------------------------
+
+def _weekly_default_overview() -> list[dict[str, str]]:
+    return weekly_report_service.default_overview_items()
+
+
+def _weekly_default_offpage() -> list[dict[str, str]]:
+    return weekly_report_service.default_offpage_items()
+
+
+def _weekly_report_to_dict(r: SeoReportWeeklyReport) -> dict:
+    return {
+        "project_name": r.project_name_snapshot or (r.project.name if r.project else ""),
+        "project_start_date": weekly_report_service.format_date(r.project_start_date),
+        "report_date": weekly_report_service.format_date(r.report_date),
+        "status": r.status or "Draft",
+        "client_greeting": r.client_greeting or "Dear Client,",
+        "intro_text": r.intro_text or "",
+        "overview_items": r.overview_items or [],
+        "onpage_title": r.onpage_title or "ON-PAGE :",
+        "onpage_items": r.onpage_items or [],
+        "offpage_title": r.offpage_title or "OFF PAGE:",
+        "offpage_items": r.offpage_items or [],
+        "closing_text": r.closing_text or "Best regards,\nFreshora Digital Technologies",
+    }
+
+
+def _weekly_form_defaults(project: SeoReportProject | None = None, report_date: date | None = None) -> dict:
+    name = project.name if project else ""
+    start = project.start_date if project else None
+    rd = report_date or date.today()
+    intro = f"Here is the current status update for the {name} for this week." if name else "Here is the current status update for this week."
+    return {
+        "project_name_snapshot": name,
+        "project_start_date": start.isoformat() if start else "",
+        "report_date": rd.isoformat(),
+        "status": "Draft",
+        "client_greeting": "Dear Client,",
+        "intro_text": intro,
+        "overview_items": _weekly_default_overview(),
+        "onpage_title": "ON-PAGE :",
+        "onpage_items": [],
+        "offpage_title": "OFF PAGE:",
+        "offpage_items": _weekly_default_offpage(),
+        "closing_text": "Best regards,\nFreshora Digital Technologies",
+    }
+
+
+def _parse_kv_items(labels: list[str], values: list[str]) -> list[dict[str, str]]:
+    items = []
+    for l, v in zip(labels, values):
+        label = (l or "").strip()
+        value = (v or "").strip()
+        if label or value:
+            items.append({"label": label, "value": value})
+    return items
+
+
+def _parse_bullet_items(values: list[str]) -> list[str]:
+    out = []
+    for v in values:
+        s = (v or "").strip()
+        if s:
+            out.append(s)
+    return out
+
+
+async def _weekly_payload_from_form(request: Request) -> dict:
+    form = await request.form()
+    def getlist(key):
+        # Starlette FormData.getlist
+        try:
+            return list(form.getlist(key))
+        except Exception:
+            v = form.get(key)
+            return [v] if v is not None else []
+    report_date = _parse_date(form.get("report_date"))
+    project_start_date = _parse_date(form.get("project_start_date"))
+    overview = _parse_kv_items(getlist("overview_label"), getlist("overview_value"))
+    onpage = _parse_bullet_items(getlist("onpage_item"))
+    offpage = _parse_kv_items(getlist("offpage_label"), getlist("offpage_value"))
+    return {
+        "project_id": int(form.get("project_id") or 0),
+        "project_name_snapshot": (form.get("project_name_snapshot") or "").strip(),
+        "project_start_date": project_start_date,
+        "report_date": report_date,
+        "status": "Saved",
+        "client_greeting": (form.get("client_greeting") or "Dear Client,").strip() or "Dear Client,",
+        "intro_text": (form.get("intro_text") or "").strip(),
+        "overview_items": overview,
+        "onpage_title": (form.get("onpage_title") or "ON-PAGE :").strip() or "ON-PAGE :",
+        "onpage_items": onpage,
+        "offpage_title": (form.get("offpage_title") or "OFF PAGE:").strip() or "OFF PAGE:",
+        "offpage_items": offpage,
+        "closing_text": (form.get("closing_text") or "").strip() or "Best regards,\nFreshora Digital Technologies",
+    }
+
+
+@router.get("/seo-reports/weekly-reports")
+def seo_report_weekly_reports(request: Request, project_id: str = "", q: str = "", date: str = "", db: Session = Depends(get_db), _admin: User = Depends(admin_user)):
+    projects = list(db.execute(select(SeoReportProject).order_by(SeoReportProject.name.asc())).scalars().all())
+    stmt = select(SeoReportWeeklyReport).order_by(SeoReportWeeklyReport.report_date.desc(), SeoReportWeeklyReport.id.desc())
+    pid = int(project_id) if str(project_id).strip().isdigit() else None
+    if pid:
+        stmt = stmt.where(SeoReportWeeklyReport.project_id == pid)
+    rd = _parse_date(date)
+    if rd:
+        stmt = stmt.where(SeoReportWeeklyReport.report_date == rd)
+    reports = list(db.execute(stmt).scalars().all())
+    project_map = {p.id: p for p in projects}
+    needle = (q or "").strip().lower()
+    rows = []
+    for r in reports:
+        p = project_map.get(r.project_id)
+        pname = (p.name if p else r.project_name_snapshot) or ""
+        if needle and needle not in pname.lower() and needle not in (r.client_greeting or "").lower() and needle not in (r.status or "").lower():
+            continue
+        rows.append({"r": r, "project": p})
+    return render(request, "seo_reports/weekly_reports.html", {
+        "page_title": "Weekly Reports",
+        "projects": projects,
+        "rows": rows,
+        "selected_project_id": pid,
+        "q": q or "",
+        "filter_date": rd.isoformat() if rd else "",
+    })
+
+
+_weekly_sync_jobs: dict[int, dict] = {}
+_weekly_sync_lock = threading.Lock()
+
+def _run_weekly_sitemap_sync(project_id: int) -> None:
+    try:
+        with SessionLocal() as db:
+            project = db.get(SeoReportProject, project_id)
+            if not project:
+                return
+        result = asyncio.run(_sync_seo_report_pages(project))
+        with _weekly_sync_lock:
+            job = _weekly_sync_jobs.get(project_id, {})
+            job.update({"running": False, "ok": bool(result.get("ok")), "error": result.get("error"), "finished_at": datetime.now(timezone.utc).isoformat()})
+            _weekly_sync_jobs[project_id] = job
+    except Exception as e:
+        with _weekly_sync_lock:
+            job = _weekly_sync_jobs.get(project_id, {})
+            job.update({"running": False, "ok": False, "error": str(e), "finished_at": datetime.now(timezone.utc).isoformat()})
+            _weekly_sync_jobs[project_id] = job
+
+@router.get("/seo-reports/weekly-reports/prefill")
+def seo_report_weekly_reports_prefill(request: Request, project_id: int, report_date: str = "", sync: int = 0, db: Session = Depends(get_db), _admin: User = Depends(admin_user)):
+    project = db.get(SeoReportProject, project_id)
+    if not project:
+        return JSONResponse({"ok": False, "error": "Project not found"}, status_code=404)
+    rd = _parse_date(report_date) or date.today()
+
+    with _weekly_sync_lock:
+        job = _weekly_sync_jobs.get(project_id, {})
+        syncing = bool(job.get("running"))
+
+    if sync == 1 and project.website_url and not syncing:
+        with _weekly_sync_lock:
+            _weekly_sync_jobs[project_id] = {"running": True, "started_at": datetime.now(timezone.utc).isoformat(), "ok": None, "error": None}
+        t = threading.Thread(target=_run_weekly_sitemap_sync, args=(project_id,), daemon=True)
+        t.start()
+        syncing = True
+
+    pages = list(db.execute(select(SeoReportPage).where(SeoReportPage.project_id == project_id)).scalars().all())
+    total = len(pages)
+    group_counts: dict[str, int] = {}
+    for pg in pages:
+        label = (pg.source or pg.page_type or "Other").strip() or "Other"
+        group_counts[label] = group_counts.get(label, 0) + 1
+    groups = sorted([{"label": k, "count": v} for k, v in group_counts.items()], key=lambda g: (-g["count"], g["label"].lower()))
+    overview = [{"label": "Total Pages", "value": str(total)}]
+    for g in groups:
+        overview.append({"label": g["label"], "value": str(g["count"])})
+
+    dabl = db.execute(select(SeoReportDabl).where(SeoReportDabl.project_id == project_id, SeoReportDabl.date <= rd).order_by(SeoReportDabl.date.desc())).scalars().first()
+    offpage = _weekly_default_offpage()
+    if dabl:
+        offpage = [
+            {"label": "Total Backlinks", "value": dabl.backlinks or dabl.backlinks_nowww or ""},
+            {"label": "Total Referring Domains", "value": dabl.referring_domains or dabl.referring_domains_nowww or ""},
+            {"label": "Domain Authority", "value": str(dabl.domain_authority) if dabl.domain_authority is not None else (str(dabl.domain_authority_nowww) if dabl.domain_authority_nowww is not None else "")},
+        ]
+    intro = f"Here is the current status update for the {project.name} for this week."
+    with _weekly_sync_lock:
+        job = _weekly_sync_jobs.get(project_id, {})
+    return JSONResponse({"ok": True, "overview_items": overview, "offpage_items": offpage, "project_name": project.name, "project_start_date": project.start_date.isoformat() if project.start_date else "", "intro_text": intro, "syncing": syncing, "sync_error": job.get("error"), "synced": bool(job.get("finished_at")) and not syncing})
+
+
+@router.get("/seo-reports/weekly-reports/new")
+def seo_report_weekly_reports_new(request: Request, project_id: int | None = None, report_date: str = "", db: Session = Depends(get_db), _admin: User = Depends(admin_user)):
+    projects = list(db.execute(select(SeoReportProject).order_by(SeoReportProject.name.asc())).scalars().all())
+    project = db.get(SeoReportProject, project_id) if project_id else (projects[0] if projects else None)
+    rd = _parse_date(report_date) or date.today()
+    defaults = _weekly_form_defaults(project, rd)
+    return render(request, "seo_reports/weekly_report_form.html", {
+        "page_title": "New Weekly Report",
+        "projects": projects,
+        "selected_project": project,
+        "form_data": defaults,
+        "is_edit": False,
+        "report_id": None,
+        "whatsapp_text": weekly_report_service.build_whatsapp_text({
+            "project_name": defaults["project_name_snapshot"],
+            "project_start_date": defaults["project_start_date"],
+            "report_date": defaults["report_date"],
+            "status": defaults["status"],
+            "client_greeting": defaults["client_greeting"],
+            "intro_text": defaults["intro_text"],
+            "overview_items": defaults["overview_items"],
+            "onpage_title": defaults["onpage_title"],
+            "onpage_items": defaults["onpage_items"],
+            "offpage_title": defaults["offpage_title"],
+            "offpage_items": defaults["offpage_items"],
+            "closing_text": defaults["closing_text"],
+        }),
+    })
+
+
+@router.post("/seo-reports/weekly-reports/new")
+async def seo_report_weekly_reports_create(request: Request, db: Session = Depends(get_db), _admin: User = Depends(admin_user)):
+    payload = await _weekly_payload_from_form(request)
+    project = db.get(SeoReportProject, payload["project_id"])
+    if not project:
+        flash_error(request, "Project not found.")
+        return RedirectResponse("/seo-reports/weekly-reports/new", status_code=303)
+    if not payload["report_date"]:
+        flash_error(request, "Weekly update date is required.")
+        return RedirectResponse(f"/seo-reports/weekly-reports/new?project_id={project.id}", status_code=303)
+    name = payload["project_name_snapshot"] or project.name
+    intro = payload["intro_text"] or f"Here is the current status update for the {name} for this week."
+    r = SeoReportWeeklyReport(
+        project_id=project.id,
+        project_name_snapshot=name,
+        project_start_date=payload["project_start_date"],
+        report_date=payload["report_date"],
+        status="Saved",
+        client_greeting=payload["client_greeting"],
+        intro_text=intro,
+        overview_items=payload["overview_items"],
+        onpage_title=payload["onpage_title"],
+        onpage_items=payload["onpage_items"],
+        offpage_title=payload["offpage_title"],
+        offpage_items=payload["offpage_items"],
+        closing_text=payload["closing_text"],
+    )
+    db.add(r)
+    db.commit()
+    flash_success(request, "Weekly report saved.")
+    return RedirectResponse(f"/seo-reports/weekly-reports/{r.id}/edit", status_code=303)
+
+
+@router.get("/seo-reports/weekly-reports/{report_id}/edit")
+def seo_report_weekly_reports_edit(request: Request, report_id: int, db: Session = Depends(get_db), _admin: User = Depends(admin_user)):
+    r = db.get(SeoReportWeeklyReport, report_id)
+    if not r:
+        flash_error(request, "Weekly report not found.")
+        return RedirectResponse("/seo-reports/weekly-reports", status_code=303)
+    projects = list(db.execute(select(SeoReportProject).order_by(SeoReportProject.name.asc())).scalars().all())
+    project = db.get(SeoReportProject, r.project_id)
+    form_data = {
+        "project_id": r.project_id,
+        "project_name_snapshot": r.project_name_snapshot or (project.name if project else ""),
+        "project_start_date": r.project_start_date.isoformat() if r.project_start_date else "",
+        "report_date": r.report_date.isoformat() if r.report_date else "",
+        "status": r.status or "Draft",
+        "client_greeting": r.client_greeting or "Dear Client,",
+        "intro_text": r.intro_text or "",
+        "overview_items": r.overview_items or _weekly_default_overview(),
+        "onpage_title": r.onpage_title or "ON-PAGE :",
+        "onpage_items": r.onpage_items or [],
+        "offpage_title": r.offpage_title or "OFF PAGE:",
+        "offpage_items": r.offpage_items or _weekly_default_offpage(),
+        "closing_text": r.closing_text or "Best regards,\nFreshora Digital Technologies",
+    }
+    wa = weekly_report_service.build_whatsapp_text(_weekly_report_to_dict(r))
+    return render(request, "seo_reports/weekly_report_form.html", {
+        "page_title": "Edit Weekly Report",
+        "projects": projects,
+        "selected_project": project,
+        "form_data": form_data,
+        "is_edit": True,
+        "report_id": r.id,
+        "whatsapp_text": wa,
+    })
+
+
+@router.post("/seo-reports/weekly-reports/{report_id}/edit")
+async def seo_report_weekly_reports_update(request: Request, report_id: int, db: Session = Depends(get_db), _admin: User = Depends(admin_user)):
+    r = db.get(SeoReportWeeklyReport, report_id)
+    if not r:
+        flash_error(request, "Weekly report not found.")
+        return RedirectResponse("/seo-reports/weekly-reports", status_code=303)
+    payload = await _weekly_payload_from_form(request)
+    project = db.get(SeoReportProject, payload["project_id"])
+    if not project:
+        flash_error(request, "Project not found.")
+        return RedirectResponse(f"/seo-reports/weekly-reports/{report_id}/edit", status_code=303)
+    if not payload["report_date"]:
+        flash_error(request, "Weekly update date is required.")
+        return RedirectResponse(f"/seo-reports/weekly-reports/{report_id}/edit", status_code=303)
+    name = payload["project_name_snapshot"] or project.name
+    r.project_id = project.id
+    r.project_name_snapshot = name
+    r.project_start_date = payload["project_start_date"]
+    r.report_date = payload["report_date"]
+    r.status = "Saved"
+    r.client_greeting = payload["client_greeting"]
+    r.intro_text = payload["intro_text"] or f"Here is the current status update for the {name} for this week."
+    r.overview_items = payload["overview_items"]
+    r.onpage_title = payload["onpage_title"]
+    r.onpage_items = payload["onpage_items"]
+    r.offpage_title = payload["offpage_title"]
+    r.offpage_items = payload["offpage_items"]
+    r.closing_text = payload["closing_text"]
+    db.commit()
+    flash_success(request, "Weekly report updated.")
+    return RedirectResponse(f"/seo-reports/weekly-reports/{report_id}/edit", status_code=303)
+
+
+@router.post("/seo-reports/weekly-reports/{report_id}/delete")
+def seo_report_weekly_reports_delete(request: Request, report_id: int, db: Session = Depends(get_db), _admin: User = Depends(admin_user)):
+    r = db.get(SeoReportWeeklyReport, report_id)
+    if not r:
+        flash_error(request, "Weekly report not found.")
+        return RedirectResponse("/seo-reports/weekly-reports", status_code=303)
+    db.delete(r)
+    db.commit()
+    flash_success(request, "Weekly report deleted.")
+    return RedirectResponse("/seo-reports/weekly-reports", status_code=303)
+
+
+@router.get("/seo-reports/weekly-reports/{report_id}/export.docx")
+def seo_report_weekly_reports_export_docx(report_id: int, db: Session = Depends(get_db), _admin: User = Depends(admin_user)):
+    r = db.get(SeoReportWeeklyReport, report_id)
+    if not r:
+        raise HTTPException(status_code=404, detail="Weekly report not found")
+    payload = build_docx_payload(r)
+    data = weekly_report_service.build_docx(payload)
+    name = (r.project_name_snapshot or "weekly-report").strip().replace("/", "-").replace("\\", "-")
+    date_str = r.report_date.isoformat() if r.report_date else "report"
+    filename = f"{name} - Weekly Report - {date_str}.docx"
+    return StreamingResponse(io.BytesIO(data), media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document", headers={"Content-Disposition": f'attachment; filename="{filename}"'})
+
+
+def build_docx_payload(r: SeoReportWeeklyReport) -> dict:
+    return {
+        "project_name": r.project_name_snapshot or (r.project.name if r.project else ""),
+        "project_start_date": weekly_report_service.format_date(r.project_start_date),
+        "report_date": weekly_report_service.format_date(r.report_date),
+        "status": r.status or "Draft",
+        "client_greeting": r.client_greeting or "Dear Client,",
+        "intro_text": r.intro_text or "",
+        "overview_items": r.overview_items or [],
+        "onpage_title": r.onpage_title or "ON-PAGE :",
+        "onpage_items": r.onpage_items or [],
+        "offpage_title": r.offpage_title or "OFF PAGE:",
+        "offpage_items": r.offpage_items or [],
+        "closing_text": r.closing_text or "Best regards,\nFreshora Digital Technologies",
+    }
+
+
+@router.get("/seo-reports/weekly-reports/{report_id}/whatsapp")
+def seo_report_weekly_reports_whatsapp(report_id: int, db: Session = Depends(get_db), _admin: User = Depends(admin_user)):
+    r = db.get(SeoReportWeeklyReport, report_id)
+    if not r:
+        return JSONResponse({"ok": False, "error": "Not found"}, status_code=404)
+    return JSONResponse({"ok": True, "text": weekly_report_service.build_whatsapp_text(build_docx_payload(r))})
+
+
+@router.post("/seo-reports/weekly-reports/autosave")
+async def seo_report_weekly_reports_autosave(request: Request, db: Session = Depends(get_db), _admin: User = Depends(admin_user)):
+    payload = await _weekly_payload_from_form(request)
+    form = await request.form()
+    report_id_raw = (form.get("report_id") or "").strip()
+    report_id = int(report_id_raw) if report_id_raw.isdigit() else None
+    project = db.get(SeoReportProject, payload["project_id"]) if payload["project_id"] else None
+    if not project:
+        return JSONResponse({"ok": False, "error": "Project required"}, status_code=400)
+    if not payload["report_date"]:
+        payload["report_date"] = date.today()
+    name = payload["project_name_snapshot"] or project.name
+    intro = payload["intro_text"] or f"Here is the current status update for the {name} for this week."
+    status = "Draft"
+    r = db.get(SeoReportWeeklyReport, report_id) if report_id else None
+    if r is None:
+        r = SeoReportWeeklyReport(
+            project_id=project.id,
+            project_name_snapshot=name,
+            project_start_date=payload["project_start_date"],
+            report_date=payload["report_date"],
+            status="Draft",
+            client_greeting=payload["client_greeting"],
+            intro_text=intro,
+            overview_items=payload["overview_items"],
+            onpage_title=payload["onpage_title"],
+            onpage_items=payload["onpage_items"],
+            offpage_title=payload["offpage_title"],
+            offpage_items=payload["offpage_items"],
+            closing_text=payload["closing_text"],
+        )
+        db.add(r)
+        db.commit()
+        db.refresh(r)
+        return JSONResponse({"ok": True, "id": r.id, "status": r.status})
+    r.project_id = project.id
+    r.project_name_snapshot = name
+    r.project_start_date = payload["project_start_date"]
+    r.report_date = payload["report_date"]
+    # avoid race where stale autosave overwrites a just-saved report
+    recently_saved = False
+    try:
+        if (r.status or "").lower() == "saved" and r.updated_at:
+            ua = r.updated_at
+            if ua.tzinfo is None:
+                ua = ua.replace(tzinfo=timezone.utc)
+            recently_saved = (datetime.now(timezone.utc) - ua).total_seconds() < 8
+    except Exception:
+        recently_saved = False
+    if not recently_saved:
+        r.status = "Draft"
+    r.client_greeting = payload["client_greeting"]
+    r.intro_text = intro
+    r.overview_items = payload["overview_items"]
+    r.onpage_title = payload["onpage_title"]
+    r.onpage_items = payload["onpage_items"]
+    r.offpage_title = payload["offpage_title"]
+    r.offpage_items = payload["offpage_items"]
+    r.closing_text = payload["closing_text"]
+    db.commit()
+    return JSONResponse({"ok": True, "id": r.id, "status": r.status})

@@ -1064,16 +1064,29 @@ class SeoReportTeamMemberLeave(TimestampMixin, Base):
     __tablename__ = "seo_report_team_member_leaves"
     __table_args__ = (
         Index("ix_seo_team_member_leaves_member_date", "team_member_id", "date"),
+        Index("ix_seo_team_member_leaves_member_range", "team_member_id", "start_date", "end_date"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     team_member_id: Mapped[int] = mapped_column(
         ForeignKey("seo_report_team_members.id", ondelete="CASCADE"), nullable=False, index=True
     )
-    date: Mapped[date] = mapped_column(Date, nullable=False)
+    date: Mapped[date | None] = mapped_column(Date, nullable=True)  # legacy, kept for compat/backfill
+    start_date: Mapped[date | None] = mapped_column(Date, nullable=True, index=True)
+    end_date: Mapped[date | None] = mapped_column(Date, nullable=True, index=True)
     leave_type: Mapped[str] = mapped_column(String(40), default="leave", nullable=False)
+    reason: Mapped[str | None] = mapped_column(Text)
+    duration_days: Mapped[float] = mapped_column(Float, default=1.0, nullable=False)
 
     team_member: Mapped["SeoReportTeamMember"] = relationship()
+
+    @property
+    def leave_start(self) -> date | None:
+        return self.start_date or self.date
+
+    @property
+    def leave_end(self) -> date | None:
+        return self.end_date or self.start_date or self.date
 
 
 class SeoReportProject(TimestampMixin, Base):
@@ -1212,5 +1225,32 @@ class SeoReportDabl(TimestampMixin, Base):
     backlinks_dofollow_nowww: Mapped[str | None] = mapped_column(String(50))
     referring_domains_nowww: Mapped[str | None] = mapped_column(String(50))
     referring_domains_dofollow_nowww: Mapped[str | None] = mapped_column(String(50))
+
+    project: Mapped["SeoReportProject"] = relationship()
+
+
+class SeoReportWeeklyReport(TimestampMixin, Base):
+    __tablename__ = "seo_report_weekly_reports"
+    __table_args__ = (
+        Index("ix_seo_report_weekly_reports_project_date", "project_id", "report_date"),
+        Index("ix_seo_report_weekly_reports_date", "report_date"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    project_id: Mapped[int] = mapped_column(
+        ForeignKey("seo_report_projects.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    project_name_snapshot: Mapped[str] = mapped_column(String(200), nullable=False, default="")
+    project_start_date: Mapped[date | None] = mapped_column(Date)
+    report_date: Mapped[date] = mapped_column(Date, nullable=False)
+    status: Mapped[str] = mapped_column(String(40), nullable=False, default="In Progress")
+    client_greeting: Mapped[str] = mapped_column(String(200), nullable=False, default="Dear Client,")
+    intro_text: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    overview_items: Mapped[list[Any] | None] = mapped_column(JSON)
+    onpage_title: Mapped[str] = mapped_column(String(200), nullable=False, default="ON-PAGE :")
+    onpage_items: Mapped[list[Any] | None] = mapped_column(JSON)
+    offpage_title: Mapped[str] = mapped_column(String(200), nullable=False, default="OFF PAGE:")
+    offpage_items: Mapped[list[Any] | None] = mapped_column(JSON)
+    closing_text: Mapped[str] = mapped_column(Text, nullable=False, default="Best regards,\nFreshora Digital Technologies")
 
     project: Mapped["SeoReportProject"] = relationship()

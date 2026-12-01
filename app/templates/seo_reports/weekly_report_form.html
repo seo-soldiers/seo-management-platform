@@ -1,0 +1,191 @@
+{% extends "base.html" %}
+{% import "macros.html" as ui with context %}
+{% block header_actions %}
+<a class="btn btn-sm btn-outline-secondary" href="/seo-reports/weekly-reports">Back to Weekly Reports</a>
+{% if is_edit and report_id %}
+<a class="btn btn-sm btn-outline-secondary" href="/seo-reports/weekly-reports/{{ report_id }}/export.docx">Download DOCX</a>
+{% endif %}
+{% endblock %}
+{% block content %}
+<div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
+  <div>
+    <h2 class="h5 mb-1">{{ 'Edit Weekly Report' if is_edit else 'New Weekly Report' }}</h2>
+    <div class="text-muted small">WhatsApp copy-paste ready format. All fields are editable.</div>
+  </div>
+</div>
+
+<form method="post" action="{{ '/seo-reports/weekly-reports/' ~ report_id ~ '/edit' if is_edit else '/seo-reports/weekly-reports/new' }}" id="weeklyReportForm">
+  {{ ui.csrf_field() }}
+  <input type="hidden" name="report_id" id="wrReportId" value="{{ report_id or '' }}">
+  <div class="row g-3">
+    <div class="col-lg-7">
+      <div class="card mb-3">
+        <div class="card-header fw-semibold">Report Details</div>
+        <div class="card-body row g-3">
+          <div class="col-md-6">
+            <label class="form-label">Project</label>
+            <select class="form-select" name="project_id" id="wrProjectId">
+              {% for p in projects %}
+              <option value="{{ p.id }}" data-name="{{ p.name|e }}" data-start="{{ p.start_date.isoformat() if p.start_date else '' }}" {{ 'selected' if selected_project and p.id == selected_project.id else '' }}>{{ p.name }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label">Project Name (in report)</label>
+            <input class="form-control" name="project_name_snapshot" id="wrProjectName" value="{{ form_data.project_name_snapshot or '' }}">
+          </div>
+          <div class="col-md-4">
+            <label class="form-label">Project Start Date</label>
+            <input class="form-control" type="date" name="project_start_date" id="wrStartDate" value="{{ form_data.project_start_date or '' }}">
+          </div>
+          <div class="col-md-4">
+            <label class="form-label">Weekly Update</label>
+            <input class="form-control" type="date" name="report_date" id="wrReportDate" value="{{ form_data.report_date or '' }}" required>
+          </div>
+          <div class="col-md-4">
+            <label class="form-label">Greeting</label>
+            <input class="form-control" name="client_greeting" id="wrGreeting" value="{{ form_data.client_greeting or 'Dear Client,' }}">
+          </div>
+          <div class="col-12">
+            <label class="form-label">Intro Text</label>
+            <textarea class="form-control" name="intro_text" id="wrIntro" rows="2">{{ form_data.intro_text or '' }}</textarea>
+          </div>
+        </div>
+      </div>
+
+      <div class="card mb-3">
+        <div class="card-header d-flex justify-content-between align-items-center">
+          <span class="fw-semibold">WEBSITE OVERVIEW</span>
+          <div class="d-flex gap-2">
+            <button class="btn btn-sm btn-outline-brand d-inline-flex align-items-center gap-1" type="button" id="wrPrefillOverview" title="Sync sitemap and prefill overview"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" fill="currentColor" viewBox="0 0 16 16" aria-hidden="true"><path fill-rule="evenodd" d="M8 3a5 5 0 1 0 4.546 2.914.5.5 0 0 1 .908-.417A6 6 0 1 1 8 2z"/><path d="M8 4.466V.534a.25.25 0 0 1 .41-.192l2.36 1.966c.12.1.12.284 0 .384L8.41 4.658A.25.25 0 0 1 8 4.466"/></svg><span>Sync &amp; Prefill</span></button>
+            <button class="btn btn-sm btn-outline-secondary d-inline-flex align-items-center gap-1" type="button" id="wrAddOverview" title="Add row"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" fill="currentColor" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 4a.5.5 0 0 1 .5.5v3h3a.5.5 0 0 1 0 1h-3v3a.5.5 0 0 1-1 0v-3h-3a.5.5 0 0 1 0-1h3v-3A.5.5 0 0 1 8 4"/></svg><span>Add</span></button>
+          </div>
+        </div>
+        <div class="card-body p-0">
+          <div class="table-responsive">
+            <table class="table table-sm mb-0 align-middle">
+              <thead><tr><th style="width:45%">Label</th><th>Value</th><th style="width:50px"></th></tr></thead>
+              <tbody id="wrOverviewBody">
+                {% for item in form_data.overview_items or [] %}
+                <tr>
+                  <td><input class="form-control form-control-sm" name="overview_label" value="{{ item.label or '' }}"></td>
+                  <td><input class="form-control form-control-sm" name="overview_value" value="{{ item.value or '' }}"></td>
+                  <td><button class="btn btn-sm btn-outline-danger js-remove-row" type="button">&times;</button></td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div class="card mb-3">
+        <div class="card-header d-flex justify-content-between align-items-center">
+          <div class="d-flex align-items-center gap-2 flex-grow-1">
+            <span class="fw-semibold">On-Page Section</span>
+            <input class="form-control form-control-sm" style="max-width:280px" name="onpage_title" id="wrOnpageTitle" value="{{ form_data.onpage_title or 'ON-PAGE :' }}">
+          </div>
+          <button class="btn btn-sm btn-outline-secondary d-inline-flex align-items-center gap-1" type="button" id="wrAddOnpage" title="Add bullet"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" fill="currentColor" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 4a.5.5 0 0 1 .5.5v3h3a.5.5 0 0 1 0 1h-3v3a.5.5 0 0 1-1 0v-3h-3a.5.5 0 0 1 0-1h3v-3A.5.5 0 0 1 8 4"/></svg><span>Add</span></button>
+        </div>
+        <div class="card-body" id="wrOnpageBody">
+          {% for b in form_data.onpage_items or [] %}
+          <div class="d-flex gap-2 mb-2 wr-bullet-row">
+            <textarea class="form-control form-control-sm" name="onpage_item" rows="2">{{ b }}</textarea>
+            <button class="btn btn-sm btn-outline-danger js-remove-row" type="button" style="height:fit-content">&times;</button>
+          </div>
+          {% endfor %}
+          {% if not form_data.onpage_items %}
+          <div class="text-muted small" id="wrOnpageEmpty">No on-page bullets yet. Click "Add Bullet".</div>
+          {% endif %}
+        </div>
+      </div>
+
+      <div class="card mb-3">
+        <div class="card-header d-flex justify-content-between align-items-center">
+          <div class="d-flex align-items-center gap-2 flex-grow-1">
+            <span class="fw-semibold">Off-Page Section</span>
+            <input class="form-control form-control-sm" style="max-width:280px" name="offpage_title" id="wrOffpageTitle" value="{{ form_data.offpage_title or 'OFF PAGE:' }}">
+          </div>
+          <div class="d-flex gap-2">
+            <button class="btn btn-sm btn-outline-brand d-inline-flex align-items-center gap-1" type="button" id="wrPrefillOffpage" title="Prefill from DA/BL"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" fill="currentColor" viewBox="0 0 16 16" aria-hidden="true"><path fill-rule="evenodd" d="M8 3a5 5 0 1 0 4.546 2.914.5.5 0 0 1 .908-.417A6 6 0 1 1 8 2z"/><path d="M8 4.466V.534a.25.25 0 0 1 .41-.192l2.36 1.966c.12.1.12.284 0 .384L8.41 4.658A.25.25 0 0 1 8 4.466"/></svg><span>Prefill DA/BL</span></button>
+            <button class="btn btn-sm btn-outline-secondary d-inline-flex align-items-center gap-1" type="button" id="wrAddOffpage" title="Add row"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" fill="currentColor" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 4a.5.5 0 0 1 .5.5v3h3a.5.5 0 0 1 0 1h-3v3a.5.5 0 0 1-1 0v-3h-3a.5.5 0 0 1 0-1h3v-3A.5.5 0 0 1 8 4"/></svg><span>Add</span></button>
+          </div>
+        </div>
+        <div class="card-body p-0">
+          <div class="table-responsive">
+            <table class="table table-sm mb-0 align-middle">
+              <thead><tr><th style="width:45%">Label</th><th>Value</th><th style="width:50px"></th></tr></thead>
+              <tbody id="wrOffpageBody">
+                {% for item in form_data.offpage_items or [] %}
+                <tr>
+                  <td><input class="form-control form-control-sm" name="offpage_label" value="{{ item.label or '' }}"></td>
+                  <td><input class="form-control form-control-sm" name="offpage_value" value="{{ item.value or '' }}"></td>
+                  <td><button class="btn btn-sm btn-outline-danger js-remove-row" type="button">&times;</button></td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div class="card mb-3">
+        <div class="card-header fw-semibold">Closing</div>
+        <div class="card-body">
+          <textarea class="form-control" name="closing_text" id="wrClosing" rows="3">{{ form_data.closing_text or '' }}</textarea>
+        </div>
+      </div>
+
+      <div class="d-flex gap-2 mb-4">
+        <button class="btn btn-brand" type="submit">Save Weekly Report</button>
+        {% if is_edit and report_id %}
+        <a class="btn btn-outline-secondary" href="/seo-reports/weekly-reports/{{ report_id }}/export.docx">Download DOCX</a>
+        {% endif %}
+        <a class="btn btn-outline-secondary" href="/seo-reports/weekly-reports">Cancel</a>
+      </div>
+    </div>
+
+    <div class="col-lg-5">
+      <div class="card mb-3" style="position:sticky;top:1rem;">
+        <div class="card-header d-flex justify-content-between align-items-center">
+          <span class="fw-semibold">WhatsApp Preview / Copy</span>
+          <button class="btn btn-sm btn-outline-secondary d-inline-flex align-items-center justify-content-center" type="button" id="wrCopyWhatsapp" title="Copy for WhatsApp" aria-label="Copy for WhatsApp" style="width:34px;height:34px;padding:0;">
+            <svg id="wrCopyIcon" xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 1.5H3a2 2 0 0 0-2 2V14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V3.5a2 2 0 0 0-2-2h-1v1h1a1 1 0 0 1 1 1V14a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V3.5a1 1 0 0 1 1-1h1z"/><path d="M9.5 1a.5.5 0 0 1 .5.5v1a.5.5 0 0 1-.5.5h-3a.5.5 0 0 1-.5-.5v-1a.5.5 0 0 1 .5-.5zm-3-1A1.5 1.5 0 0 0 5 1.5v1A1.5 1.5 0 0 0 6.5 4h3A1.5 1.5 0 0 0 11 2.5v-1A1.5 1.5 0 0 0 9.5 0z"/></svg>
+            <svg id="wrCopiedIcon" xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 16 16" aria-hidden="true" style="display:none;"><path d="M13.854 3.646a.5.5 0 0 1 0 .708l-7 7a.5.5 0 0 1-.708 0l-3.5-3.5a.5.5 0 1 1 .708-.708L6.5 10.293l6.646-6.647a.5.5 0 0 1 .708 0"/></svg>
+          </button>
+        </div>
+        <div class="card-body">
+          <div class="text-muted small mb-2">This is copy-paste ready for WhatsApp. Use <strong>Copy for WhatsApp</strong> then paste directly.</div>
+          <textarea class="form-control font-monospace" id="wrWhatsappPreview" rows="28" readonly style="font-size:12px;white-space:pre-wrap;">{{ whatsapp_text or '' }}</textarea>
+          <div class="small text-muted mt-2" id="wrCopyStatus"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</form>
+
+<template id="wrOverviewRowTpl">
+  <tr>
+    <td><input class="form-control form-control-sm" name="overview_label" value=""></td>
+    <td><input class="form-control form-control-sm" name="overview_value" value=""></td>
+    <td><button class="btn btn-sm btn-outline-danger js-remove-row" type="button">&times;</button></td>
+  </tr>
+</template>
+<template id="wrOffpageRowTpl">
+  <tr>
+    <td><input class="form-control form-control-sm" name="offpage_label" value=""></td>
+    <td><input class="form-control form-control-sm" name="offpage_value" value=""></td>
+    <td><button class="btn btn-sm btn-outline-danger js-remove-row" type="button">&times;</button></td>
+  </tr>
+</template>
+<template id="wrOnpageRowTpl">
+  <div class="d-flex gap-2 mb-2 wr-bullet-row">
+    <textarea class="form-control form-control-sm" name="onpage_item" rows="2"></textarea>
+    <button class="btn btn-sm btn-outline-danger js-remove-row" type="button" style="height:fit-content">&times;</button>
+  </div>
+</template>
+{% endblock %}
+
+{% block scripts %}
+<script defer src="/static/js/seo-weekly-reports.js?v=9"></script>
+{% endblock %}

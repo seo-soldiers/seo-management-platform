@@ -702,14 +702,76 @@
   });
 })();
 
-// Team member leave modal - custom status toggle
+// Team member leave modal
 (function () {
+  var modal = document.getElementById('leaveModal');
+  var form = document.getElementById('leaveForm');
+  if (!modal || !form) return;
   var sel = document.getElementById('leave_status_select');
-  var wrap = document.getElementById('leaveCustomWrap');
-  if (!sel || !wrap) return;
-  function toggle() { wrap.classList.toggle('d-none', sel.value !== 'custom'); }
-  sel.addEventListener('change', toggle);
-  toggle();
+  var reason = document.getElementById('leave_reason_input');
+  var reasonReq = document.getElementById('leaveReasonRequired');
+  var start = document.getElementById('leave_start_date_input');
+  var end = document.getElementById('leave_end_date_input');
+  var durVal = document.getElementById('leave_duration_value');
+  var durUnit = document.getElementById('leave_duration_unit');
+  var leaveId = document.getElementById('leave_id_input');
+  var memberSel = document.getElementById('leave_member_id');
+
+  function syncReason() {
+    var isOther = sel && sel.value === 'other';
+    if (reasonReq) reasonReq.classList.toggle('d-none', !isOther);
+    if (reason) reason.required = !!isOther;
+  }
+  function syncDurationDefault() {
+    if (!sel || !durVal || !durUnit) return;
+    if (sel.value === 'half_day' && (!durVal.value || durVal.value === '1') && durUnit.value === 'days') durVal.value = '0.5';
+    if (sel.value === 'planned' || sel.value === 'absent' || sel.value === 'sick' || sel.value === 'other') {
+      if (durVal.value === '0.5' && sel.value !== 'half_day') durVal.value = '1';
+    }
+  }
+  if (sel) sel.addEventListener('change', function () { syncReason(); syncDurationDefault(); });
+  if (durUnit) durUnit.addEventListener('change', syncReason);
+  syncReason();
+
+  modal.addEventListener('show.bs.modal', function (e) {
+    var btn = e.relatedTarget;
+    var isEdit = btn && btn.classList.contains('js-edit-leave');
+    form.action = isEdit ? (btn.getAttribute('data-edit-action') || '/seo-reports/team-members/leave') : '/seo-reports/team-members/leave';
+    if (leaveId) leaveId.value = '';
+    if (!isEdit) {
+      if (reason) reason.value = '';
+      if (durVal) durVal.value = '1';
+      if (durUnit) durUnit.value = 'days';
+      if (sel) sel.value = 'planned';
+      if (start && !start.value) start.valueAsDate = new Date();
+      if (end && !end.value) end.value = start ? start.value : '';
+      syncReason(); syncDurationDefault();
+      return;
+    }
+    var sd = btn.getAttribute('data-start-date') || btn.getAttribute('data-date') || '';
+    var ed = btn.getAttribute('data-end-date') || sd;
+    var type = btn.getAttribute('data-type') || 'planned';
+    var rsn = btn.getAttribute('data-reason') || '';
+    var dur = parseFloat(btn.getAttribute('data-duration') || '1');
+    var mid = btn.getAttribute('data-member-id') || '';
+    if (memberSel && mid) memberSel.value = mid;
+    if (start) start.value = sd;
+    if (end) end.value = ed;
+    if (sel) sel.value = type;
+    if (reason) reason.value = rsn;
+    if (durVal) durVal.value = String(dur > 0 ? dur : 1);
+    if (durUnit) durUnit.value = 'days';
+    syncReason(); syncDurationDefault();
+  });
+
+  form.addEventListener('submit', function (e) {
+    if (sel && sel.value === 'other' && reason && !reason.value.trim()) {
+      e.preventDefault();
+      reason.focus();
+      reason.classList.add('is-invalid');
+      setTimeout(function(){ reason.classList.remove('is-invalid'); }, 1500);
+    }
+  });
 })();
 
 
